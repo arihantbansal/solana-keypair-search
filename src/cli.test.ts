@@ -46,4 +46,16 @@ describe("cli process", () => {
     expect(code).toBe(1);
     expect(stderr).toContain("/definitely/not/a/real/path-xyz");
   }, 10_000);
+
+  test("invalid --networks fails cleanly: stderr message, exit 1, no stack trace", async () => {
+    const proc = Bun.spawn(["bun", "run", "src/cli.tsx", "--networks", "foo"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const code = await proc.exited;
+    const stderr = await new Response(proc.stderr).text();
+
+    expect(code).toBe(1);
+    expect(stderr).toContain("unknown cluster: foo");
+    expect(stderr).not.toContain("at parseClusters");
+  }, 10_000);
 });

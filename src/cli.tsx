@@ -97,7 +97,17 @@ KEYS:
 }
 
 async function main(): Promise<void> {
-  const options = parseCliOptions();
+  // parseArgs/parseClusters throw on bad input. Caught here, before anything
+  // async starts: an uncaught throw inside an async main becomes an
+  // unhandled rejection, which prints a stack trace and exits with code 0.
+  let options: CliOptions;
+  try {
+    options = parseCliOptions();
+  } catch (err) {
+    process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+    return;
+  }
 
   // Explicit roots are a promise: the user named them, so a typo must not
   // silently produce "0 keypairs". Warn per bad root; if none are usable,

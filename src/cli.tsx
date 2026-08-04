@@ -8,10 +8,13 @@ import { useAppStore } from "./state/store.ts";
 import { createClients, resolveEndpoints } from "./rpc/clients.ts";
 import type { Cluster } from "./rpc/clients.ts";
 import { parseClusters } from "./rpc/clusters.ts";
+import { findInaccessibleRoots } from "./scan/walker.ts";
 import { runPipeline } from "./orchestrate.ts";
 
 interface CliOptions {
   readonly roots: readonly string[];
+  /** True when the user named roots positionally (vs the default set). */
+  readonly explicitRoots: boolean;
   readonly heliusKey: string | undefined;
   readonly clusters: ReadonlySet<Cluster>;
   readonly mainnetUrl: string | undefined;
@@ -52,6 +55,7 @@ function parseCliOptions(): CliOptions {
 
   return {
     roots,
+    explicitRoots: positionals.length > 0,
     heliusKey,
     clusters,
     mainnetUrl: values["mainnet-url"],
@@ -94,6 +98,22 @@ KEYS:
 
 async function main(): Promise<void> {
   const options = parseCliOptions();
+
+  // Explicit roots are a promise: the user named them, so a typo must not
+  // silently produce "0 keypairs". Warn per bad root; if none are usable,
+  // fail before the TUI starts. Default roots skip this — a missing
+  // ~/.config/solana on a fresh machine is normal.
+  if (options.explicitRoots) {
+    const bad = await findInaccessibleRoots(options.roots);
+    for (const root of bad) {
+      process.stderr.write(`warning: cannot access scan root: ${root}\n`);
+    }
+    if (bad.length === options.roots.length) {
+      process.stderr.write("fatal: no accessible scan roots\n");
+      process.exitCode = 1;
+      return;
+    }
+  }
 
   const { endpoints, canQueryPrograms } = resolveEndpoints({
     heliusApiKey: options.heliusKey,

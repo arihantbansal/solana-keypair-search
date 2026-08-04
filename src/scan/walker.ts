@@ -155,6 +155,27 @@ function fastSkipByExtension(name: string): boolean {
 }
 
 /**
+ * Return the roots that cannot be scanned (missing, or not a directory).
+ * Used by the CLI to warn about mistyped explicit roots — the walk itself
+ * silently skips bad roots because a missing default root
+ * (~/.config/solana on a fresh machine) is normal.
+ */
+export async function findInaccessibleRoots(roots: readonly string[]): Promise<string[]> {
+  const bad: string[] = [];
+  for (const root of roots) {
+    try {
+      const s = await stat(root);
+      if (!s.isDirectory()) {
+        bad.push(root);
+      }
+    } catch {
+      bad.push(root);
+    }
+  }
+  return bad;
+}
+
+/**
  * Walk one or more root directories, yielding keypair candidates.
  * Roots are deduplicated by realpath. Symlink loops are prevented.
  */

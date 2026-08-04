@@ -35,4 +35,15 @@ describe("cli process", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 10_000);
+
+  test("exits non-zero when every explicit root is inaccessible", async () => {
+    const proc = Bun.spawn(["bun", "run", "src/cli.tsx", "/definitely/not/a/real/path-xyz"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const code = await proc.exited;
+    const stderr = await new Response(proc.stderr).text();
+
+    expect(code).toBe(1);
+    expect(stderr).toContain("/definitely/not/a/real/path-xyz");
+  }, 10_000);
 });

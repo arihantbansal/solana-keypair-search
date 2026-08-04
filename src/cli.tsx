@@ -113,20 +113,23 @@ async function main(): Promise<void> {
     clustersEnabled: options.clusters,
   });
 
-  // Quitting (q / ctrl-c / SIGINT) aborts in-flight scan and RPC work via
-  // this controller. Without it, destroying the renderer leaves main()
-  // awaiting the pipeline — an invisible process holding a restored terminal.
+  // One shutdown path for every quit signal (q, ctrl-c keypress, SIGINT):
+  // abort in-flight scan/RPC work, then destroy the renderer so the process
+  // can actually exit. Aborting alone leaves a live renderer with no work —
+  // an invisible, hung process. Both halves are idempotent.
   const quit = new AbortController();
-  process.on("SIGINT", () => {
-    quit.abort();
-  });
-
   let renderer: CliRenderer | null = null;
+  const shutdown = (): void => {
+    quit.abort();
+    renderer?.destroy();
+  };
+  process.once("SIGINT", shutdown);
+
   try {
     // exitOnCtrlC: false — ctrl-c is handled as a keypress in App so every
-    // quit path goes through the AbortController above.
+    // quit path goes through shutdown above.
     renderer = await createCliRenderer({ exitOnCtrlC: false });
-    createRoot(renderer).render(<App onQuit={() => quit.abort()} />);
+    createRoot(renderer).render(<App onQuit={shutdown} />);
 
     // Pipeline runs alongside the UI; we await it so any rejection becomes
     // a real error path with proper terminal cleanup, instead of an

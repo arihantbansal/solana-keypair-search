@@ -24,13 +24,11 @@ const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
  * reads cursor and selection imperatively via `getState()` so navigation
  * doesn't trigger an App re-render on every cursor move.
  *
- * Quit goes through `renderer.destroy()` (never `process.exit`) so OpenTUI
- * restores the terminal — alternate-screen, raw mode, hidden cursor — before
- * the process tears down. Every quit path (q, ctrl-c) first calls `onQuit`
- * to abort the scan/RPC pipeline; destroy alone would leave main() awaiting
- * in-flight work as an invisible process. The renderer is constructed with
- * `exitOnCtrlC: false` precisely so ctrl-c arrives here as a keypress and
- * shares this path instead of bypassing cancellation.
+ * Quit delegates to `onQuit` — the single shutdown path owned by cli.tsx,
+ * which aborts the scan/RPC pipeline and destroys the renderer (never
+ * process.exit, so OpenTUI restores the terminal first). The renderer is
+ * constructed with `exitOnCtrlC: false` precisely so ctrl-c arrives here
+ * as a keypress and shares this path instead of bypassing cancellation.
  *
  * Enter copies the current selection to the system clipboard via OSC 52.
  * This is the tool's primary "extraction" path — without it the user can
@@ -44,7 +42,6 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
   useKeyboard((key) => {
     if (key.name === "q" || (key.ctrl && key.name === "c")) {
       onQuit();
-      renderer.destroy();
       return;
     }
     if (key.name === "tab") {

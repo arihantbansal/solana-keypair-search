@@ -28,7 +28,7 @@ async function renderApp(onQuit: () => void, width = 80, height = 24): Promise<T
 const noop = (): void => {};
 
 describe("App", () => {
-  test("q aborts via onQuit and destroys the renderer", async () => {
+  test("q triggers the quit path exactly once", async () => {
     let quitCalls = 0;
     const s = await renderApp(() => {
       quitCalls += 1;
@@ -38,7 +38,6 @@ describe("App", () => {
     await s.waitFor(() => quitCalls > 0);
 
     expect(quitCalls).toBe(1);
-    expect(s.renderer.isDestroyed).toBe(true);
   });
 
   test("ctrl-c shares the same quit path", async () => {
@@ -51,7 +50,6 @@ describe("App", () => {
     await s.waitFor(() => quitCalls > 0);
 
     expect(quitCalls).toBe(1);
-    expect(s.renderer.isDestroyed).toBe(true);
   });
 
   test("enter copies the selection, excluding rows hidden as program keypairs", async () => {

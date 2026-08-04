@@ -17,9 +17,7 @@ function isCluster(value: string): value is Cluster {
  *
  * Throws on unknown names so a typo (`--networks=mainnnet`) fails fast with
  * a clear error message instead of silently resolving to an empty set and
- * rendering every cell as `—`. The previous inline parser used `flatMap` to
- * drop unknown names, which produced confusing UX when a single typo turned
- * the whole TUI into "no data."
+ * rendering every cell as `—`.
  *
  * Empty input or `undefined` returns the full default (all clusters). An
  * input that contains only whitespace or empty segments (e.g. `","`) is

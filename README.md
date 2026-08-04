@@ -103,10 +103,14 @@ emulators (iTerm2, Alacritty, Kitty, WezTerm, recent xterm).
 
 ## Security notes
 
-- Secret bytes are read once, validated, used to derive the public key via
-  `@solana/kit`, and then explicitly zeroed in the local buffer.
-- The tool never writes to disk, never sends keys over the network, and never
-  retains the parsed bytes after the public key is computed.
+- Secret bytes are read once, validated, and used to derive the public key via
+  `@solana/kit`; the byte buffer and the parsed JSON array are then explicitly
+  zeroed.
+- Complete erasure is not achievable in JavaScript: the file's UTF-8 string
+  and SDK-internal key copies remain in memory until garbage collection.
+  Treat zeroization as best-effort hygiene, not a hard guarantee.
+- The tool never writes to disk and never sends keys over the network — only
+  derived public addresses are sent to RPC providers.
 - File paths to discovered keypairs are kept in memory only for display.
 
 ## Development

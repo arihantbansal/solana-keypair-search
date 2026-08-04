@@ -31,6 +31,8 @@ export function validateKeypairShape(parsed: unknown): Uint8Array | null {
   for (let i = 0; i < 64; i++) {
     const value = parsed[i];
     if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 255) {
+      // Don't leave a partially-filled secret buffer for the GC.
+      zeroize(bytes);
       return null;
     }
     bytes[i] = value;
@@ -41,6 +43,13 @@ export function validateKeypairShape(parsed: unknown): Uint8Array | null {
 /** Securely overwrite a buffer's contents with zeros before letting it be GC'd. */
 function zeroize(buffer: Uint8Array): void {
   buffer.fill(0);
+}
+
+/** Overwrite a parsed JSON array — a second in-memory copy of the secret. */
+function zeroizeArray(values: unknown[]): void {
+  for (let i = 0; i < values.length; i++) {
+    values[i] = 0;
+  }
 }
 
 /**
@@ -66,16 +75,23 @@ export async function parseKeypairFile(path: string): Promise<ParsedKeypair | nu
   }
 
   const bytes = validateKeypairShape(parsed);
-  if (bytes === null) {
-    return null;
-  }
-
   try {
+    if (bytes === null) {
+      return null;
+    }
     const signer = await createKeyPairSignerFromBytes(bytes);
     return { path, address: signer.address };
   } catch {
     return null;
   } finally {
-    zeroize(bytes);
+    // Overwrite every copy of the secret we control. The UTF-8 string and
+    // SDK-internal key material can't be scrubbed from JS — the README's
+    // security notes state this explicitly rather than overpromising.
+    if (bytes !== null) {
+      zeroize(bytes);
+    }
+    if (Array.isArray(parsed)) {
+      zeroizeArray(parsed);
+    }
   }
 }

@@ -9,6 +9,12 @@ import { formatBalanceCell, formatSol, shortAddress } from "./format.ts";
  * Detail panel for the row currently under the cursor. Subscribes to the
  * cursor row identity-based — re-renders only when the cursor moves to a
  * different row OR when the focused row's data changes.
+ *
+ * Content lives in a scrollbox so long program/buffer lists stay reachable.
+ * The scrollbox holds focus (not the outer box) when the detail region is
+ * active: a focused scrollbox consumes arrow keys for scrolling, and App's
+ * global handler ignores arrows unless the list is focused, so the two never
+ * fight. Border highlight is driven directly from `focusRegion`.
  */
 export function DetailPanel(): React.ReactNode {
   const row = useAppStore(selectCursorRow);
@@ -19,15 +25,14 @@ export function DetailPanel(): React.ReactNode {
       flexDirection="column"
       width={42}
       border
-      focusable
-      focused={focusRegion === "detail"}
-      borderColor="#444444"
-      focusedBorderColor="#5599ff"
+      borderColor={focusRegion === "detail" ? "#5599ff" : "#444444"}
       title=" detail "
       paddingLeft={1}
       paddingRight={1}
     >
-      {row ? <RowDetail row={row} /> : <text fg="#666666">no selection</text>}
+      <scrollbox flexGrow={1} focused={focusRegion === "detail"}>
+        {row ? <RowDetail row={row} /> : <text fg="#666666">no selection</text>}
+      </scrollbox>
     </box>
   );
 }

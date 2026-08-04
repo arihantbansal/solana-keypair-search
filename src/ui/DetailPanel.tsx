@@ -126,7 +126,8 @@ function ProgramsView({
         <box flexDirection="column">
           {state.value.map((p) => (
             <text key={p.programDataAddress} fg="#cccccc">
-              • {shortAddress(p.programAddress)} {formatSol(p.lamports)} ◎
+              • {p.programAddress === null ? "unresolved" : shortAddress(p.programAddress)}{" "}
+              {formatSol(p.lamports)} ◎
             </text>
           ))}
         </box>

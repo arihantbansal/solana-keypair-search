@@ -8,8 +8,13 @@ import {
 } from "./constants.ts";
 
 export interface ProgramRecord {
-  /** The on-chain Program account address — this is what users want to copy/use. */
-  readonly programAddress: Address;
+  /**
+   * The on-chain Program account address — this is what users want to
+   * copy/use. Null when the ProgramData → Program resolution found no
+   * match; we deliberately do NOT substitute the ProgramData address,
+   * because that is a different account and copying it would be wrong.
+   */
+  readonly programAddress: Address | null;
   /** The ProgramData PDA address (owned by the loader). */
   readonly programDataAddress: Address;
   /** Lamports held by the ProgramData account — recoverable on close. */
@@ -88,7 +93,7 @@ export async function fetchProgramsByAuthority(
       }
       const programAddress = await resolveProgramFromProgramData(rpc, entry.pubkey);
       results[i] = {
-        programAddress: programAddress ?? entry.pubkey,
+        programAddress,
         programDataAddress: entry.pubkey,
         lamports: entry.account.lamports,
       };

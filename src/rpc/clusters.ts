@@ -4,7 +4,7 @@ import { ALL_CLUSTERS, type Cluster } from "./clients.ts";
  * Type guard for the `Cluster` literal union. Hand-rolled rather than derived
  * from `ALL_CLUSTERS` because TypeScript's `Set<Cluster>` is invariant in its
  * parameter, so a `Set<Cluster>.has(value: string)` lookup would force an
- * `as` cast — which CLAUDE.md prohibits. The literal `===` chain is verbose
+ * `as` cast — prohibited in this codebase. The literal `===` chain is verbose
  * but cast-free; if `Cluster` ever gains a new member, the parser tests
  * below will fail and force this guard to be updated alongside it.
  */

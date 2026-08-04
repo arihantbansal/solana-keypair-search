@@ -24,7 +24,7 @@ const DEFAULT_PUBLIC: RpcEndpoints = {
 
 /**
  * Resolve the set of endpoints to use, layering precedence:
- *   1. Explicit per-cluster overrides (env vars).
+ *   1. Explicit per-cluster overrides (CLI flags).
  *   2. Helius API key (sets mainnet to Helius, leaves devnet/testnet on public).
  *   3. Public RPCs.
  *

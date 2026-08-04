@@ -62,7 +62,7 @@ and buffer columns are disabled unless you supply a permissive endpoint via
 
 | Flag | Description |
 | --- | --- |
-| `ROOT...` | Directories to scan. Defaults to `~/.config/solana` plus the current directory. |
+| `ROOT...` | Directories to scan. Defaults to `~/.config/solana` plus the current directory; supplying any ROOT replaces the default entirely. |
 | `--helius-key <KEY>` | Helius API key. Also accepted via `HELIUS_API_KEY`. Enables program and buffer queries. |
 | `--networks <LIST>` | Comma-separated subset of `mainnet,devnet,testnet`. Defaults to all three. |
 | `--mainnet-url <URL>` | Override the mainnet RPC endpoint. |

@@ -38,9 +38,13 @@ function parseCliOptions(): CliOptions {
     process.exit(0);
   }
 
-  const explicitRoots = positionals.length > 0 ? positionals : [process.cwd()];
-  const solanaConfigDir = join(homedir(), ".config", "solana");
-  const roots = Array.from(new Set([solanaConfigDir, ...explicitRoots]));
+  // Explicit roots are truly explicit: passing any ROOT replaces the default
+  // set instead of adding to it, so a targeted scan never touches
+  // ~/.config/solana unless the user asks for it.
+  const roots =
+    positionals.length > 0
+      ? Array.from(new Set(positionals))
+      : [join(homedir(), ".config", "solana"), process.cwd()];
 
   const heliusKey = values["helius-key"] ?? process.env["HELIUS_API_KEY"];
 

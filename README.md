@@ -1,7 +1,8 @@
 # solana-keypair-search
 
-A terminal UI that scans your filesystem for Solana keypairs and shows their on-chain
-balances, deployed programs, and reclaimable rent in one place.
+A terminal UI that searches your filesystem for forgotten Solana keypairs and shows
+their balances across mainnet, devnet, and testnet, along with deployed programs and
+reclaimable rent.
 
 Useful for finding old wallets you forgot about, auditing which keys you have lying
 around, and reclaiming SOL from buffer accounts and closeable program deployments.

@@ -99,6 +99,20 @@ describe("markProgramKeypair", () => {
     actions.markProgramKeypair(A);
     expect(useAppStore.getState().rows).toBe(before);
   });
+
+  test("hiding a row also removes it from the selection", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.addOrMergeKeypair(B, "/q");
+    actions.toggleSelection(A);
+    actions.toggleSelection(B);
+
+    actions.markProgramKeypair(A);
+
+    const { selection } = useAppStore.getState();
+    expect(selection.has(A)).toBe(false);
+    expect(selection.has(B)).toBe(true);
+  });
 });
 
 describe("selectVisibleRows memoization", () => {

@@ -169,7 +169,15 @@ export const useAppStore = create<AppState>((set) => ({
         const rows = new Map(state.rows);
         rows.set(address, { ...row, isProgramKeypair: true });
         const cursorAddress = reconcileCursor({ ...state, rows });
-        return { rows, cursorAddress };
+        // Hiding a row must also deselect it — a hidden row that stays in
+        // `selection` would still be copied by Enter even though the user
+        // can no longer see it's selected.
+        if (!state.selection.has(address)) {
+          return { rows, cursorAddress };
+        }
+        const selection = new Set(state.selection);
+        selection.delete(address);
+        return { rows, cursorAddress, selection };
       }),
 
     setPrograms: (address, next) =>

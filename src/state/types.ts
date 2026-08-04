@@ -56,9 +56,7 @@ export type FocusRegion = "list" | "detail";
 export type SortKey = "address" | "mainnet" | "devnet" | "testnet" | "programs" | "buffers";
 
 export interface ScanProgressView {
-  readonly dirsScanned: number;
   readonly filesSeen: number;
-  readonly candidatesFound: number;
   readonly keypairsFound: number;
   readonly done: boolean;
 }
@@ -66,5 +64,4 @@ export interface ScanProgressView {
 export interface RpcStatusView {
   readonly canQueryPrograms: boolean;
   readonly clustersEnabled: ReadonlySet<Cluster>;
-  readonly mainnetEndpoint: string;
 }

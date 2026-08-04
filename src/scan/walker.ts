@@ -130,22 +130,20 @@ const MAX_KEYPAIR_BYTES = 600;
 
 export interface ScanCandidate {
   readonly path: string;
-  readonly size: number;
 }
 
 export interface WalkerProgress {
-  readonly dirsScanned: number;
   readonly filesSeen: number;
-  readonly candidatesFound: number;
 }
 
 export interface WalkOptions {
   readonly onProgress?: (progress: WalkerProgress) => void;
-  /** How often (in files seen) to emit progress. */
-  readonly progressInterval?: number;
   /** When aborted, the walk stops at the next safe point and returns. */
   readonly signal?: AbortSignal;
 }
+
+/** How often (in files seen) to emit progress. */
+const PROGRESS_EMIT_INTERVAL = 250;
 
 function fastSkipByExtension(name: string): boolean {
   const dot = name.lastIndexOf(".");
@@ -165,12 +163,7 @@ export async function* walk(
   options: WalkOptions = {},
 ): AsyncGenerator<ScanCandidate, void, void> {
   const visited = new Set<string>();
-  const progress: { dirsScanned: number; filesSeen: number; candidatesFound: number } = {
-    dirsScanned: 0,
-    filesSeen: 0,
-    candidatesFound: 0,
-  };
-  const interval = options.progressInterval ?? 250;
+  const progress = { filesSeen: 0 };
   const emit = (): void => {
     if (options.onProgress) {
       options.onProgress({ ...progress });
@@ -190,7 +183,7 @@ export async function* walk(
     if (visited.has(canonical)) {
       continue;
     }
-    yield* walkDir(canonical, visited, progress, interval, emit, options.signal);
+    yield* walkDir(canonical, visited, progress, emit, options.signal);
   }
   emit();
 }
@@ -198,8 +191,7 @@ export async function* walk(
 async function* walkDir(
   dir: string,
   visited: Set<string>,
-  progress: { dirsScanned: number; filesSeen: number; candidatesFound: number },
-  interval: number,
+  progress: { filesSeen: number },
   emit: () => void,
   signal?: AbortSignal,
 ): AsyncGenerator<ScanCandidate, void, void> {
@@ -207,7 +199,6 @@ async function* walkDir(
     return;
   }
   visited.add(dir);
-  progress.dirsScanned += 1;
 
   let handle: Awaited<ReturnType<typeof opendir>>;
   try {
@@ -232,7 +223,7 @@ async function* walkDir(
         } catch {
           continue;
         }
-        yield* walkDir(canonicalChild, visited, progress, interval, emit, signal);
+        yield* walkDir(canonicalChild, visited, progress, emit, signal);
         continue;
       }
 
@@ -241,7 +232,7 @@ async function* walkDir(
       }
 
       progress.filesSeen += 1;
-      if (progress.filesSeen % interval === 0) {
+      if (progress.filesSeen % PROGRESS_EMIT_INTERVAL === 0) {
         emit();
       }
 
@@ -262,8 +253,7 @@ async function* walkDir(
         continue;
       }
 
-      progress.candidatesFound += 1;
-      yield { path: fullPath, size };
+      yield { path: fullPath };
     }
   } catch {
     // readdir iteration errors (perms, etc.) — skip the rest of this dir.

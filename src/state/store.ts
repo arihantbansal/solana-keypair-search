@@ -24,7 +24,6 @@ interface AppActions {
   readonly toggleSelection: (address: Address) => void;
   readonly clearSelection: () => void;
   readonly moveCursor: (delta: number) => void;
-  readonly setCursorToAddress: (address: Address) => void;
   readonly setFocusRegion: (region: FocusRegion) => void;
   readonly setSort: (key: SortKey) => void;
 }
@@ -48,9 +47,7 @@ export interface AppState {
 }
 
 const INITIAL_SCAN: ScanProgressView = {
-  dirsScanned: 0,
   filesSeen: 0,
-  candidatesFound: 0,
   keypairsFound: 0,
   done: false,
 };
@@ -65,7 +62,6 @@ const INITIAL_RPC: RpcStatusView = {
   // pending cells instead of stale `—` cells for clusters that are actually
   // enabled.
   clustersEnabled: new Set<Cluster>(ALL_CLUSTERS),
-  mainnetEndpoint: "",
 };
 
 function emptyBalances(): RowState["balances"] {
@@ -242,8 +238,6 @@ export const useAppStore = create<AppState>((set) => ({
         }
         return { cursorAddress: nextAddress };
       }),
-
-    setCursorToAddress: (address) => set({ cursorAddress: address }),
 
     setFocusRegion: (region) => set({ focusRegion: region }),
 

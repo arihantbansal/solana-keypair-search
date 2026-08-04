@@ -6,10 +6,8 @@ import { SYSTEM_PROGRAM } from "./constants.ts";
 const BATCH_SIZE = 100;
 
 export interface AccountSnapshot {
-  readonly address: Address;
   readonly lamports: Lamports;
   readonly owner: Address;
-  readonly executable: boolean;
 }
 
 /**
@@ -52,18 +50,14 @@ export async function fetchAccountSnapshots(
       if (account === null) {
         // A non-existent account is logically a 0-balance wallet owned by the System Program.
         result.set(addr, {
-          address: addr,
           lamports: lamports(0n),
           owner: SYSTEM_PROGRAM,
-          executable: false,
         });
         return;
       }
       result.set(addr, {
-        address: addr,
         lamports: account.lamports,
         owner: account.owner,
-        executable: account.executable,
       });
     });
   }

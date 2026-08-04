@@ -34,11 +34,7 @@ export async function runScan(
   callbacks: ScanCallbacks,
   signal: AbortSignal,
 ): Promise<void> {
-  let walkerProgress: WalkerProgress = {
-    dirsScanned: 0,
-    filesSeen: 0,
-    candidatesFound: 0,
-  };
+  let walkerProgress: WalkerProgress = { filesSeen: 0 };
   let keypairsFound = 0;
 
   const emit = (done: boolean): void => {

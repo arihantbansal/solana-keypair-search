@@ -111,7 +111,6 @@ async function main(): Promise<void> {
   useAppStore.getState().actions.initRpcStatus({
     canQueryPrograms: programsEnabled,
     clustersEnabled: options.clusters,
-    mainnetEndpoint: endpoints.mainnet,
   });
 
   // Quitting (q / ctrl-c / SIGINT) aborts in-flight scan and RPC work via

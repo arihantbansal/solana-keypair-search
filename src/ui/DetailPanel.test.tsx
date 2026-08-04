@@ -40,7 +40,7 @@ beforeEach(() => {
     // Reset scan literally rather than from a module-load snapshot: test
     // files share the singleton store, and a snapshot captured after the
     // pipeline tests run would propagate their dirty scan state.
-    scan: { dirsScanned: 0, filesSeen: 0, candidatesFound: 0, keypairsFound: 0, done: false },
+    scan: { filesSeen: 0, keypairsFound: 0, done: false },
     rows: new Map(),
     selection: new Set(),
     cursorAddress: null,

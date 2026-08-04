@@ -107,7 +107,7 @@ describe("formatReclaimableCell", () => {
   });
 
   test("complete zero renders as a dash", () => {
-    expect(formatReclaimableCell({ status: "complete", value: lamports(0n) })).toBe("—");
+    expect(formatReclaimableCell({ status: "complete", value: lamports(0n) })).toBe("0");
   });
 
   test("complete non-zero renders the exact sum", () => {

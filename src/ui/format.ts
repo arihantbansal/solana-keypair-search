@@ -64,7 +64,8 @@ export function formatCountCell<T>(state: LoadState<readonly T[]>): string {
 
 /**
  * Render the reclaimable-rent cell. A partial total is prefixed with `≥` so
- * a lower bound is never mistaken for a final sum.
+ * a lower bound is never mistaken for a final sum. `—` is reserved for
+ * "unavailable" — a complete zero is a known answer and renders as `0`.
  */
 export function formatReclaimableCell(total: ReclaimableTotal): string {
   switch (total.status) {
@@ -75,6 +76,6 @@ export function formatReclaimableCell(total: ReclaimableTotal): string {
     case "partial":
       return `≥${formatSol(total.value)}`;
     case "complete":
-      return total.value === 0n ? "—" : formatSol(total.value);
+      return formatSol(total.value);
   }
 }

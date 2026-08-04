@@ -63,6 +63,24 @@ export function resetStore(): void {
   });
 }
 
+/**
+ * Silence React's act() warnings for OpenTUI test renders.
+ *
+ * testRender force-enables IS_REACT_ACT_ENVIRONMENT on every call, but this
+ * reconciler's post-mount updates (zustand subscriptions, native key/resize
+ * events) cannot be wrapped in act() from userland — wrapping testRender
+ * itself breaks rendering entirely. The warnings are therefore pure noise
+ * for this renderer. The library still act-wraps the initial render and
+ * unmount internally; this only mutes the unreachable warnings.
+ */
+export function disableActWarnings(): void {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
+}
+
 /** Run `fn` with a fresh temp directory; always clean up afterwards. */
 export function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "sks-test-"));

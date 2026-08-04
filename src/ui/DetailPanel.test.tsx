@@ -4,7 +4,7 @@ import type { TestRendererSetup } from "@opentui/core/testing";
 import { lamports } from "@solana/kit";
 import type { ProgramRecord } from "../rpc/programs.ts";
 import { useAppStore } from "../state/store.ts";
-import { A, numberedAddress, resetStore } from "../testkit.ts";
+import { A, disableActWarnings, numberedAddress, resetStore } from "../testkit.ts";
 import { DetailPanel } from "./DetailPanel.tsx";
 
 function program(index: number, value: bigint): ProgramRecord {
@@ -40,6 +40,7 @@ async function renderDetail(height = 20): Promise<TestRendererSetup> {
     </box>,
     { width: 42, height },
   );
+  disableActWarnings();
   setup = s;
   await s.renderOnce();
   return s;

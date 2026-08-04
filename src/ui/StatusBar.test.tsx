@@ -3,7 +3,7 @@ import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import type { Cluster } from "../rpc/clients.ts";
 import { useAppStore } from "../state/store.ts";
-import { resetStore } from "../testkit.ts";
+import { disableActWarnings, resetStore } from "../testkit.ts";
 import { StatusBar } from "./StatusBar.tsx";
 
 let setup: TestRendererSetup | undefined;
@@ -23,6 +23,7 @@ async function renderStatusBar(rpc: {
 }): Promise<string> {
   useAppStore.setState({ rpc });
   const s = await testRender(<StatusBar />, { width: 120, height: 3 });
+  disableActWarnings();
   setup = s;
   await s.renderOnce();
   return s.captureCharFrame();

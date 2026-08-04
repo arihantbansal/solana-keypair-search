@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { useAppStore } from "../state/store.ts";
-import { A, B, resetStore } from "../testkit.ts";
+import { A, B, disableActWarnings, resetStore } from "../testkit.ts";
 import { App } from "./App.tsx";
 
 // The renderer under test. Quit tests destroy it through App's own handler,
@@ -20,6 +20,7 @@ afterEach(() => {
 
 async function renderApp(onQuit: () => void, width = 80, height = 24): Promise<TestRendererSetup> {
   const s = await testRender(<App onQuit={onQuit} />, { width, height });
+  disableActWarnings();
   setup = s;
   await s.renderOnce();
   return s;

@@ -74,6 +74,8 @@ OPTIONS:
                          Can also be set via HELIUS_API_KEY env var.
   --networks <LIST>      Comma-separated list of networks to query.
                          Choices: mainnet, devnet, testnet. Default: all.
+                         Program/buffer queries run on mainnet only and are
+                         skipped when mainnet is not listed.
   --mainnet-url <URL>    Override the mainnet RPC endpoint.
   --devnet-url <URL>     Override the devnet RPC endpoint.
   --testnet-url <URL>    Override the testnet RPC endpoint.
@@ -101,9 +103,13 @@ async function main(): Promise<void> {
   });
   const clients = createClients(endpoints);
 
+  // Program queries are mainnet-only (see runPipeline); the status bar must
+  // reflect the effective capability, not just endpoint permissiveness.
+  const programsEnabled = canQueryPrograms && options.clusters.has("mainnet");
+
   // Seed the store with what we know before any data arrives.
   useAppStore.getState().actions.initRpcStatus({
-    canQueryPrograms,
+    canQueryPrograms: programsEnabled,
     clustersEnabled: options.clusters,
     mainnetEndpoint: endpoints.mainnet,
   });

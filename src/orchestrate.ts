@@ -40,7 +40,15 @@ export async function runPipeline(opts: {
   const disabledClusters: readonly Cluster[] = ALL_CLUSTERS.filter(
     (c) => !opts.clustersEnabled.has(c),
   );
-  const PROGRAMS_DISABLED_REASON = "set HELIUS_API_KEY to enable";
+
+  // Program/buffer queries are a mainnet-only feature: `canQueryPrograms`
+  // describes the mainnet endpoint, and `--networks` must be honored — a
+  // user who disables mainnet must not have their address inventory sent to
+  // a mainnet RPC anyway.
+  const programsEnabled = opts.canQueryPrograms && opts.clustersEnabled.has("mainnet");
+  const programsSkipReason = opts.canQueryPrograms
+    ? "mainnet disabled"
+    : "set HELIUS_API_KEY to enable";
 
   const flushOnce = async (): Promise<void> => {
     if (pendingAddresses.length === 0) {
@@ -52,7 +60,7 @@ export async function runPipeline(opts: {
         fetchClusterBalances(opts.clients, cluster, batch),
       ),
     );
-    if (opts.canQueryPrograms) {
+    if (programsEnabled) {
       await fetchProgramsForBatch(opts.clients, batch);
     }
   };
@@ -90,9 +98,9 @@ export async function runPipeline(opts: {
         reason: `${cluster} disabled`,
       });
     }
-    if (!opts.canQueryPrograms) {
-      actions.setPrograms(kp.address, { status: "skipped", reason: PROGRAMS_DISABLED_REASON });
-      actions.setBuffers(kp.address, { status: "skipped", reason: PROGRAMS_DISABLED_REASON });
+    if (!programsEnabled) {
+      actions.setPrograms(kp.address, { status: "skipped", reason: programsSkipReason });
+      actions.setBuffers(kp.address, { status: "skipped", reason: programsSkipReason });
     }
 
     pendingAddresses.push(kp.address);

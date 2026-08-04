@@ -20,6 +20,26 @@ export interface BalanceCell {
   readonly state: LoadState<Lamports>;
 }
 
+/**
+ * Aggregate of a row's two reclaimable-rent sources (programs + buffers).
+ *
+ * A bare lamports sum can't distinguish "queried, nothing to reclaim" from
+ * "queries still running or failed" — and showing the latter as a final
+ * number overstates how complete the result is. Modeled as a union so the
+ * UI is forced to render partial and unknown totals honestly:
+ *
+ * - pending:     neither source has resolved yet
+ * - unavailable: neither source will produce data (skipped/errored)
+ * - partial:     one source loaded, the other pending/errored — value is a
+ *                lower bound, never a final total
+ * - complete:    both sources loaded — value is exact
+ */
+export type ReclaimableTotal =
+  | { readonly status: "pending" }
+  | { readonly status: "unavailable" }
+  | { readonly status: "partial"; readonly value: Lamports }
+  | { readonly status: "complete"; readonly value: Lamports };
+
 export interface RowState {
   readonly address: Address;
   /** Multiple files can hold the same secret key — track all paths. */

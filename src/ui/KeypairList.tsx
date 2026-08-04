@@ -1,8 +1,13 @@
 import React, { useEffect, useRef } from "react";
 import type { ScrollBoxRenderable } from "@opentui/core";
-import { useAppStore, selectVisibleRows, reclaimableLamports } from "../state/store.ts";
+import { useAppStore, selectVisibleRows, reclaimableTotal } from "../state/store.ts";
 import type { RowState } from "../state/types.ts";
-import { formatBalanceCell, formatCountCell, formatSol, shortAddress } from "./format.ts";
+import {
+  formatBalanceCell,
+  formatCountCell,
+  formatReclaimableCell,
+  shortAddress,
+} from "./format.ts";
 
 /**
  * Multi-selectable list of discovered keypairs.
@@ -97,8 +102,7 @@ interface RowProps {
 const Row = React.memo(function Row({ row, isCursor, isSelected }: RowProps): React.ReactNode {
   const checkbox = isSelected ? "[x]" : "[ ]";
   const cursorMarker = isCursor ? "▸" : " ";
-  const reclaimable = reclaimableLamports(row);
-  const reclaimText = reclaimable === 0n ? "—" : formatSol(reclaimable);
+  const reclaimText = formatReclaimableCell(reclaimableTotal(row));
   const fg = isCursor ? "#ffffff" : "#cccccc";
   const cursorBgProps = isCursor ? { backgroundColor: "#22334d" } : {};
 

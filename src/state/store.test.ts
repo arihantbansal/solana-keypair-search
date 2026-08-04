@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { address, lamports } from "@solana/kit";
 import type { Address } from "@solana/kit";
-import { selectVisibleRows, useAppStore } from "./store.ts";
+import type { BufferRecord, ProgramRecord } from "../rpc/programs.ts";
+import type { RowState } from "./types.ts";
+import { reclaimableTotal, selectVisibleRows, useAppStore } from "./store.ts";
 
 // Three real, distinct base58 program IDs with valid 32-byte decodes.
 // Picked and named so they sort in alphabetical order under the test's
@@ -91,15 +93,6 @@ describe("markProgramKeypair", () => {
     expect(state.cursorAddress).toBe(B);
   });
 
-  test("is a no-op if the row is already marked", () => {
-    const { actions } = useAppStore.getState();
-    actions.addOrMergeKeypair(A, "/p");
-    actions.markProgramKeypair(A);
-    const before = useAppStore.getState().rows;
-    actions.markProgramKeypair(A);
-    expect(useAppStore.getState().rows).toBe(before);
-  });
-
   test("hiding a row also removes it from the selection", () => {
     const { actions } = useAppStore.getState();
     actions.addOrMergeKeypair(A, "/p");
@@ -112,6 +105,15 @@ describe("markProgramKeypair", () => {
     const { selection } = useAppStore.getState();
     expect(selection.has(A)).toBe(false);
     expect(selection.has(B)).toBe(true);
+  });
+
+  test("is a no-op if the row is already marked", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.markProgramKeypair(A);
+    const before = useAppStore.getState().rows;
+    actions.markProgramKeypair(A);
+    expect(useAppStore.getState().rows).toBe(before);
   });
 });
 
@@ -260,5 +262,78 @@ describe("clearSelection", () => {
     const before = useAppStore.getState();
     useAppStore.getState().actions.clearSelection();
     expect(useAppStore.getState()).toBe(before);
+  });
+});
+
+function getRow(addr: Address): RowState {
+  const row = useAppStore.getState().rows.get(addr);
+  if (row === undefined) {
+    throw new Error("row missing");
+  }
+  return row;
+}
+
+describe("reclaimableTotal", () => {
+  const PROGRAM: ProgramRecord = {
+    programAddress: B,
+    programDataAddress: C,
+    lamports: lamports(1_000_000_000n),
+  };
+  const BUFFER: BufferRecord = {
+    bufferAddress: C,
+    lamports: lamports(500_000_000n),
+  };
+
+  test("pending while neither source has resolved", () => {
+    useAppStore.getState().actions.addOrMergeKeypair(A, "/p");
+    expect(reclaimableTotal(getRow(A))).toEqual({ status: "pending" });
+  });
+
+  test("unavailable when both sources are skipped", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setPrograms(A, { status: "skipped", reason: "x" });
+    actions.setBuffers(A, { status: "skipped", reason: "x" });
+    expect(reclaimableTotal(getRow(A))).toEqual({ status: "unavailable" });
+  });
+
+  test("unavailable when both sources errored", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setPrograms(A, { status: "error", message: "x" });
+    actions.setBuffers(A, { status: "error", message: "x" });
+    expect(reclaimableTotal(getRow(A))).toEqual({ status: "unavailable" });
+  });
+
+  test("partial when one source loaded and the other is still pending", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setPrograms(A, { status: "loaded", value: [PROGRAM] });
+    expect(reclaimableTotal(getRow(A))).toEqual({
+      status: "partial",
+      value: lamports(1_000_000_000n),
+    });
+  });
+
+  test("partial when one source loaded and the other errored", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setBuffers(A, { status: "loaded", value: [BUFFER] });
+    actions.setPrograms(A, { status: "error", message: "x" });
+    expect(reclaimableTotal(getRow(A))).toEqual({
+      status: "partial",
+      value: lamports(500_000_000n),
+    });
+  });
+
+  test("complete sums both sources only when both loaded", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setPrograms(A, { status: "loaded", value: [PROGRAM] });
+    actions.setBuffers(A, { status: "loaded", value: [BUFFER] });
+    expect(reclaimableTotal(getRow(A))).toEqual({
+      status: "complete",
+      value: lamports(1_500_000_000n),
+    });
   });
 });

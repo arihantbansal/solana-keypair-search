@@ -1,4 +1,4 @@
-import type { LoadState } from "../state/types.ts";
+import type { LoadState, ReclaimableTotal } from "../state/types.ts";
 import { LAMPORTS_PER_SOL } from "../rpc/constants.ts";
 
 /**
@@ -59,5 +59,22 @@ export function formatCountCell<T>(state: LoadState<readonly T[]>): string {
       return "—";
     case "error":
       return "err";
+  }
+}
+
+/**
+ * Render the reclaimable-rent cell. A partial total is prefixed with `≥` so
+ * a lower bound is never mistaken for a final sum.
+ */
+export function formatReclaimableCell(total: ReclaimableTotal): string {
+  switch (total.status) {
+    case "pending":
+      return "···";
+    case "unavailable":
+      return "—";
+    case "partial":
+      return `≥${formatSol(total.value)}`;
+    case "complete":
+      return total.value === 0n ? "—" : formatSol(total.value);
   }
 }

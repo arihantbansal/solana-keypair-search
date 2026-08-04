@@ -1,7 +1,7 @@
 import React from "react";
 import type { Lamports } from "@solana/kit";
-import { useAppStore, selectCursorRow, reclaimableLamports } from "../state/store.ts";
-import type { LoadState, RowState } from "../state/types.ts";
+import { useAppStore, selectCursorRow, reclaimableTotal } from "../state/store.ts";
+import type { LoadState, ReclaimableTotal, RowState } from "../state/types.ts";
 import type { ProgramRecord, BufferRecord } from "../rpc/programs.ts";
 import { formatBalanceCell, formatSol, shortAddress } from "./format.ts";
 
@@ -63,9 +63,27 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
       <box height={1}>
         <text> </text>
       </box>
-      <text fg="#dddd55">reclaimable: {formatSol(reclaimableLamports(row))} ◎</text>
+      <ReclaimableLine total={reclaimableTotal(row)} />
     </box>
   );
+}
+
+/**
+ * The reclaimable total is only stated as a fact when both sources loaded.
+ * A partial sum is marked as a lower bound; anything else admits we don't
+ * know yet — a wrong "final" number is how rent gets left behind.
+ */
+function ReclaimableLine({ total }: { readonly total: ReclaimableTotal }): React.ReactNode {
+  switch (total.status) {
+    case "pending":
+      return <text fg="#666666">reclaimable: loading…</text>;
+    case "unavailable":
+      return <text fg="#666666">reclaimable: —</text>;
+    case "partial":
+      return <text fg="#dddd55">reclaimable: ≥{formatSol(total.value)} ◎ (partial)</text>;
+    case "complete":
+      return <text fg="#dddd55">reclaimable: {formatSol(total.value)} ◎</text>;
+  }
 }
 
 function BalanceLine({

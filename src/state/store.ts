@@ -6,6 +6,7 @@ import type { ProgramRecord, BufferRecord } from "../rpc/programs.ts";
 import type {
   FocusRegion,
   LoadState,
+  ReclaimableTotal,
   RowState,
   RpcStatusView,
   ScanProgressView,
@@ -326,8 +327,8 @@ function compareRows(a: RowState, b: RowState, key: SortKey): number {
     case "buffers": {
       // Use sign comparison over subtraction so the Lamports brand is
       // preserved on the operands — consistent with compareLoadedLamports.
-      const la = reclaimableLamports(a);
-      const lb = reclaimableLamports(b);
+      const la = reclaimableSortValue(a);
+      const lb = reclaimableSortValue(b);
       if (la === lb) return 0;
       return la < lb ? -1 : 1;
     }
@@ -345,17 +346,37 @@ function countOf<T>(state: LoadState<readonly T[]>): number {
   return state.status === "loaded" ? state.value.length : 0;
 }
 
-export function reclaimableLamports(row: RowState): Lamports {
+/**
+ * Sum a row's reclaimable rent without pretending incomplete data is final.
+ * See `ReclaimableTotal` for the state meanings — the important invariant is
+ * that a `complete` result means BOTH sources loaded, so the UI never shows
+ * a partial sum as if it were the whole picture.
+ */
+export function reclaimableTotal(row: RowState): ReclaimableTotal {
   let total = 0n;
-  if (row.programs.status === "loaded") {
-    for (const p of row.programs.value) {
-      total += p.lamports;
+  let loadedCount = 0;
+  let pendingCount = 0;
+  for (const source of [row.programs, row.buffers] as const) {
+    if (source.status === "loaded") {
+      loadedCount += 1;
+      for (const entry of source.value) {
+        total += entry.lamports;
+      }
+    } else if (source.status === "pending") {
+      pendingCount += 1;
     }
   }
-  if (row.buffers.status === "loaded") {
-    for (const b of row.buffers.value) {
-      total += b.lamports;
-    }
+  if (loadedCount === 2) {
+    return { status: "complete", value: lamports(total) };
   }
-  return lamports(total);
+  if (loadedCount === 1) {
+    return { status: "partial", value: lamports(total) };
+  }
+  return pendingCount > 0 ? { status: "pending" } : { status: "unavailable" };
+}
+
+/** Numeric view of the total for sorting; unknown sorts as zero. */
+function reclaimableSortValue(row: RowState): Lamports {
+  const total = reclaimableTotal(row);
+  return total.status === "complete" || total.status === "partial" ? total.value : lamports(0n);
 }

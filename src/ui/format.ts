@@ -34,17 +34,17 @@ export function formatSol(lamports: bigint): string {
   return `${whole}.${fractional}`;
 }
 
-/** Render any LoadState<bigint> as a fixed-width balance cell. */
+/** Render any LoadState<bigint> as a balance cell; callers pad to width. */
 export function formatBalanceCell(state: LoadState<bigint>): string {
   switch (state.status) {
     case "pending":
-      return "  ···";
+      return "···";
     case "loaded":
       return formatSol(state.value);
     case "skipped":
-      return "  —  ";
+      return "—";
     case "error":
-      return "  err";
+      return "err";
   }
 }
 

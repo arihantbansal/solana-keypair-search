@@ -53,7 +53,7 @@ describe("formatSol", () => {
 
 describe("formatBalanceCell", () => {
   test("pending status", () => {
-    expect(formatBalanceCell({ status: "pending" })).toBe("  ···");
+    expect(formatBalanceCell({ status: "pending" })).toBe("···");
   });
 
   test("loaded status uses formatSol", () => {
@@ -61,11 +61,11 @@ describe("formatBalanceCell", () => {
   });
 
   test("skipped status", () => {
-    expect(formatBalanceCell({ status: "skipped", reason: "anything" })).toBe("  —  ");
+    expect(formatBalanceCell({ status: "skipped", reason: "anything" })).toBe("—");
   });
 
   test("error status", () => {
-    expect(formatBalanceCell({ status: "error", message: "boom" })).toBe("  err");
+    expect(formatBalanceCell({ status: "error", message: "boom" })).toBe("err");
   });
 });
 

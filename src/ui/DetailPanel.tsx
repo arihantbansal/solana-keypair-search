@@ -43,18 +43,14 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
       <text fg="#666666">
         {row.paths.length === 1 ? row.paths[0] : `${row.paths.length} files`}
       </text>
-      <box height={1}>
-        <text> </text>
-      </box>
+      <Spacer />
 
       <text fg="#888888">balances</text>
       <BalanceLine label="mainnet" state={row.balances.mainnet} />
       <BalanceLine label=" devnet" state={row.balances.devnet} />
       <BalanceLine label="testnet" state={row.balances.testnet} />
 
-      <box height={1}>
-        <text> </text>
-      </box>
+      <Spacer />
       <text fg="#888888">programs</text>
       <RecordListView
         state={row.programs}
@@ -64,9 +60,7 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
         }
       />
 
-      <box height={1}>
-        <text> </text>
-      </box>
+      <Spacer />
       <text fg="#888888">buffers</text>
       <RecordListView
         state={row.buffers}
@@ -74,9 +68,7 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
         renderItem={(b) => `${shortAddress(b.bufferAddress)} ${formatSol(b.lamports)} ◎`}
       />
 
-      <box height={1}>
-        <text> </text>
-      </box>
+      <Spacer />
       <ReclaimableLine total={reclaimableTotal(row)} />
     </box>
   );
@@ -111,6 +103,15 @@ function BalanceLine({
     <box flexDirection="row">
       <text fg="#aaaaaa">{label} </text>
       <text fg="#dddddd">{formatBalanceCell(state)} ◎</text>
+    </box>
+  );
+}
+
+/** Vertical breathing room between detail sections. */
+function Spacer(): React.ReactNode {
+  return (
+    <box height={1}>
+      <text> </text>
     </box>
   );
 }

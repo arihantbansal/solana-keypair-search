@@ -26,21 +26,24 @@ const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
  *
  * Quit goes through `renderer.destroy()` (never `process.exit`) so OpenTUI
  * restores the terminal — alternate-screen, raw mode, hidden cursor — before
- * the process tears down. Ctrl-C is intentionally NOT handled here: the
- * renderer is constructed with `exitOnCtrlC: true`, which installs OpenTUI's
- * own SIGINT handler. Handling it twice would race the framework's cleanup.
+ * the process tears down. Every quit path (q, ctrl-c) first calls `onQuit`
+ * to abort the scan/RPC pipeline; destroy alone would leave main() awaiting
+ * in-flight work as an invisible process. The renderer is constructed with
+ * `exitOnCtrlC: false` precisely so ctrl-c arrives here as a keypress and
+ * shares this path instead of bypassing cancellation.
  *
  * Enter copies the current selection to the system clipboard via OSC 52.
  * This is the tool's primary "extraction" path — without it the user can
  * see addresses but can't get them out of the TUI.
  */
-export function App(): React.ReactNode {
+export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNode {
   const renderer = useRenderer();
   const focusRegion = useAppStore((s) => s.focusRegion);
   const actions = useAppStore((s) => s.actions);
 
   useKeyboard((key) => {
-    if (key.name === "q") {
+    if (key.name === "q" || (key.ctrl && key.name === "c")) {
+      onQuit();
       renderer.destroy();
       return;
     }

@@ -143,6 +143,8 @@ export interface WalkOptions {
   readonly onProgress?: (progress: WalkerProgress) => void;
   /** How often (in files seen) to emit progress. */
   readonly progressInterval?: number;
+  /** When aborted, the walk stops at the next safe point and returns. */
+  readonly signal?: AbortSignal;
 }
 
 function fastSkipByExtension(name: string): boolean {
@@ -176,6 +178,9 @@ export async function* walk(
   };
 
   for (const root of roots) {
+    if (options.signal?.aborted) {
+      return;
+    }
     let canonical: string;
     try {
       canonical = await realpath(root);
@@ -185,7 +190,7 @@ export async function* walk(
     if (visited.has(canonical)) {
       continue;
     }
-    yield* walkDir(canonical, visited, progress, interval, emit);
+    yield* walkDir(canonical, visited, progress, interval, emit, options.signal);
   }
   emit();
 }
@@ -196,8 +201,9 @@ async function* walkDir(
   progress: { dirsScanned: number; filesSeen: number; candidatesFound: number },
   interval: number,
   emit: () => void,
+  signal?: AbortSignal,
 ): AsyncGenerator<ScanCandidate, void, void> {
-  if (visited.has(dir)) {
+  if (visited.has(dir) || signal?.aborted) {
     return;
   }
   visited.add(dir);
@@ -212,6 +218,9 @@ async function* walkDir(
 
   try {
     for await (const entry of handle) {
+      if (signal?.aborted) {
+        return;
+      }
       if (entry.isDirectory()) {
         if (IGNORED_DIRS.has(entry.name)) {
           continue;
@@ -223,7 +232,7 @@ async function* walkDir(
         } catch {
           continue;
         }
-        yield* walkDir(canonicalChild, visited, progress, interval, emit);
+        yield* walkDir(canonicalChild, visited, progress, interval, emit, signal);
         continue;
       }
 

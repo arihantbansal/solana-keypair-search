@@ -60,6 +60,7 @@ const RESOLVE_PROGRAM_CONCURRENCY = 4;
 export async function fetchProgramsByAuthority(
   rpc: SolanaRpc,
   authority: Address,
+  signal: AbortSignal,
 ): Promise<ProgramRecord[]> {
   // Step 1: find ProgramData accounts authored by this wallet.
   const programDataAccounts = await rpc
@@ -77,7 +78,7 @@ export async function fetchProgramsByAuthority(
         },
       ],
     })
-    .send();
+    .send({ abortSignal: signal });
 
   // Step 2: for each ProgramData PDA, resolve the matching Program account.
   // Each lookup is independent but bounded by `RESOLVE_PROGRAM_CONCURRENCY`
@@ -85,13 +86,13 @@ export async function fetchProgramsByAuthority(
   const results: ProgramRecord[] = Array.from({ length: programDataAccounts.length });
   let cursor = 0;
   const worker = async (): Promise<void> => {
-    while (cursor < programDataAccounts.length) {
+    while (!signal.aborted && cursor < programDataAccounts.length) {
       const i = cursor++;
       const entry = programDataAccounts[i];
       if (!entry) {
         continue;
       }
-      const programAddress = await resolveProgramFromProgramData(rpc, entry.pubkey);
+      const programAddress = await resolveProgramFromProgramData(rpc, entry.pubkey, signal);
       results[i] = {
         programAddress,
         programDataAddress: entry.pubkey,
@@ -111,6 +112,7 @@ export async function fetchProgramsByAuthority(
 async function resolveProgramFromProgramData(
   rpc: SolanaRpc,
   programDataAddress: Address,
+  signal: AbortSignal,
 ): Promise<Address | null> {
   const matches = await rpc
     .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
@@ -128,7 +130,7 @@ async function resolveProgramFromProgramData(
         },
       ],
     })
-    .send();
+    .send({ abortSignal: signal });
 
   return matches[0]?.pubkey ?? null;
 }
@@ -144,6 +146,7 @@ async function resolveProgramFromProgramData(
 export async function fetchBuffersByAuthority(
   rpc: SolanaRpc,
   authority: Address,
+  signal: AbortSignal,
 ): Promise<BufferRecord[]> {
   const response = await rpc
     .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
@@ -160,7 +163,7 @@ export async function fetchBuffersByAuthority(
         },
       ],
     })
-    .send();
+    .send({ abortSignal: signal });
 
   return response.map((entry) => ({
     bufferAddress: entry.pubkey,

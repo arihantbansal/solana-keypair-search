@@ -26,6 +26,7 @@ export async function runPipeline(opts: {
   readonly clients: RpcClients;
   readonly clustersEnabled: ReadonlySet<Cluster>;
   readonly canQueryPrograms: boolean;
+  readonly signal: AbortSignal;
 }): Promise<void> {
   const { actions } = useAppStore.getState();
 
@@ -51,28 +52,28 @@ export async function runPipeline(opts: {
     : "set HELIUS_API_KEY to enable";
 
   const flushOnce = async (): Promise<void> => {
-    if (pendingAddresses.length === 0) {
+    if (opts.signal.aborted || pendingAddresses.length === 0) {
       return;
     }
     const batch = pendingAddresses.splice(0, FLUSH_BATCH_SIZE);
     await Promise.all(
       [...opts.clustersEnabled].map((cluster) =>
-        fetchClusterBalances(opts.clients, cluster, batch),
+        fetchClusterBalances(opts.clients, cluster, batch, opts.signal),
       ),
     );
-    if (programsEnabled) {
-      await fetchProgramsForBatch(opts.clients, batch);
+    if (programsEnabled && !opts.signal.aborted) {
+      await fetchProgramsForBatch(opts.clients, batch, opts.signal);
     }
   };
 
   const triggerFlush = (): void => {
-    if (flushInFlight !== null) {
+    if (flushInFlight !== null || opts.signal.aborted) {
       return;
     }
     flushInFlight = (async (): Promise<void> => {
       // Drain in a loop so a flush that completes while new addresses
       // arrived during it picks them up immediately.
-      while (pendingAddresses.length > 0) {
+      while (!opts.signal.aborted && pendingAddresses.length > 0) {
         await flushOnce();
       }
     })().finally(() => {
@@ -107,10 +108,14 @@ export async function runPipeline(opts: {
     triggerFlush();
   };
 
-  await runScan(opts.roots, {
-    onKeypair,
-    onProgress: (p) => actions.setScanProgress(p),
-  });
+  await runScan(
+    opts.roots,
+    {
+      onKeypair,
+      onProgress: (p) => actions.setScanProgress(p),
+    },
+    opts.signal,
+  );
 
   // Every keypair that arrived during the scan already called `triggerFlush`.
   // If a flush is still in flight, its drain loop will pick up everything
@@ -124,11 +129,12 @@ async function fetchClusterBalances(
   clients: RpcClients,
   cluster: Cluster,
   addresses: readonly Address[],
+  signal: AbortSignal,
 ): Promise<void> {
   const { actions } = useAppStore.getState();
   const rpc = clients[cluster];
   try {
-    const snapshots = await fetchAccountSnapshots(rpc, addresses);
+    const snapshots = await fetchAccountSnapshots(rpc, addresses, signal);
     for (const addr of addresses) {
       const snap = snapshots.get(addr);
       if (!snap) {
@@ -144,6 +150,11 @@ async function fetchClusterBalances(
       }
     }
   } catch (err) {
+    // Aborted on quit: leave cells pending rather than recording a
+    // user-requested stop as a failure.
+    if (signal.aborted) {
+      return;
+    }
     const message = err instanceof Error ? err.message : "rpc error";
     for (const addr of addresses) {
       actions.setBalance(addr, cluster, { status: "error", message });
@@ -154,27 +165,34 @@ async function fetchClusterBalances(
 async function fetchProgramsForBatch(
   clients: RpcClients,
   addresses: readonly Address[],
+  signal: AbortSignal,
 ): Promise<void> {
   const { actions } = useAppStore.getState();
   let cursor = 0;
   const next = async (): Promise<void> => {
-    while (cursor < addresses.length) {
+    while (!signal.aborted && cursor < addresses.length) {
       const i = cursor++;
       const addr = addresses[i];
       if (!addr) {
         continue;
       }
       try {
-        const programs = await fetchProgramsByAuthority(clients.mainnet, addr);
+        const programs = await fetchProgramsByAuthority(clients.mainnet, addr, signal);
         actions.setPrograms(addr, { status: "loaded", value: programs });
       } catch (err) {
+        if (signal.aborted) {
+          return;
+        }
         const message = err instanceof Error ? err.message : "rpc error";
         actions.setPrograms(addr, { status: "error", message });
       }
       try {
-        const buffers = await fetchBuffersByAuthority(clients.mainnet, addr);
+        const buffers = await fetchBuffersByAuthority(clients.mainnet, addr, signal);
         actions.setBuffers(addr, { status: "loaded", value: buffers });
       } catch (err) {
+        if (signal.aborted) {
+          return;
+        }
         const message = err instanceof Error ? err.message : "rpc error";
         actions.setBuffers(addr, { status: "error", message });
       }

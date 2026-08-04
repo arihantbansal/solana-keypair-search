@@ -24,8 +24,16 @@ export interface ScanCallbacks {
  *
  * The walker's progress reflects filesystem traversal. We layer
  * `keypairsFound` on top so the UI can show "scanned X files, Y keypairs".
+ *
+ * Aborting `signal` stops the walk at the next candidate; parses already in
+ * flight are allowed to finish (they're ~1ms each) but their results are
+ * discarded.
  */
-export async function runScan(roots: readonly string[], callbacks: ScanCallbacks): Promise<void> {
+export async function runScan(
+  roots: readonly string[],
+  callbacks: ScanCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
   let walkerProgress: WalkerProgress = {
     dirsScanned: 0,
     filesSeen: 0,
@@ -46,7 +54,7 @@ export async function runScan(roots: readonly string[], callbacks: ScanCallbacks
   const launch = (candidate: ScanCandidate): void => {
     const task = (async (): Promise<void> => {
       const result = await parseKeypairFile(candidate.path);
-      if (result !== null) {
+      if (result !== null && !signal.aborted) {
         keypairsFound += 1;
         callbacks.onKeypair(result);
         emit(false);
@@ -63,9 +71,13 @@ export async function runScan(roots: readonly string[], callbacks: ScanCallbacks
       walkerProgress = p;
       emit(false);
     },
+    signal,
   });
 
   for await (const candidate of walker) {
+    if (signal.aborted) {
+      break;
+    }
     if (inFlight.size >= PARSE_CONCURRENCY) {
       await Promise.race(inFlight);
     }

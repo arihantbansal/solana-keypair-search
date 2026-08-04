@@ -75,12 +75,14 @@ function resultFor(request: ParsedRpcRequest): unknown {
  * underlying fetch reference is read.
  */
 const requests: RecordedRequest[] = [];
+let hangRequests = false;
 let clients: RpcClients;
 const originalFetch = globalThis.fetch;
 const INITIAL_STATE = useAppStore.getState();
 
 beforeEach(() => {
   requests.length = 0;
+  hangRequests = false;
   useAppStore.setState({
     rpc: INITIAL_STATE.rpc,
     scan: INITIAL_STATE.scan,
@@ -101,6 +103,18 @@ beforeEach(() => {
         return new Response("bad request", { status: 400 });
       }
       requests.push({ url, method: request.method });
+      if (hangRequests) {
+        // Emulate a stalled RPC that only unblocks when the caller's abort
+        // signal fires — this is what real fetch does with init.signal.
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (signal) {
+            signal.addEventListener("abort", () => {
+              reject(new DOMException("The operation was aborted.", "AbortError"));
+            });
+          }
+        });
+      }
       return new Response(
         JSON.stringify({ jsonrpc: "2.0", id: request.id, result: resultFor(request) }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -140,6 +154,7 @@ describe("runPipeline", () => {
         clients,
         clustersEnabled: new Set<Cluster>(["devnet"]),
         canQueryPrograms: true,
+        signal: new AbortController().signal,
       });
     });
 
@@ -162,6 +177,7 @@ describe("runPipeline", () => {
         clients,
         clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
         canQueryPrograms: true,
+        signal: new AbortController().signal,
       });
     });
 
@@ -183,6 +199,7 @@ describe("runPipeline", () => {
         clients,
         clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
         canQueryPrograms: false,
+        signal: new AbortController().signal,
       });
     });
 
@@ -197,5 +214,49 @@ describe("runPipeline", () => {
       status: "skipped",
       reason: "set HELIUS_API_KEY to enable",
     });
+  });
+
+  test("abort stops the pipeline promptly and leaves cells pending, not errored", async () => {
+    hangRequests = true;
+    const controller = new AbortController();
+
+    await withTempDir(async (dir) => {
+      writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
+      const pipeline = runPipeline({
+        roots: [dir],
+        clients,
+        clustersEnabled: new Set<Cluster>(["mainnet"]),
+        canQueryPrograms: true,
+        signal: controller.signal,
+      });
+
+      // Wait for the first RPC to be in flight (or for the pipeline to
+      // finish/fail early, which makes the assertions below fail loudly).
+      await Promise.race([
+        (async () => {
+          while (requests.length === 0) {
+            await new Promise((r) => setTimeout(r, 5));
+          }
+        })(),
+        pipeline,
+      ]);
+
+      controller.abort();
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watchdog = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("pipeline did not stop after abort")), 2000);
+      });
+      try {
+        await Promise.race([pipeline, watchdog]);
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+
+    const row = onlyRow();
+    expect(row.balances.mainnet.state.status).toBe("pending");
+    expect(row.programs.status).toBe("pending");
+    expect(row.buffers.status).toBe("pending");
   });
 });

@@ -114,10 +114,20 @@ async function main(): Promise<void> {
     mainnetEndpoint: endpoints.mainnet,
   });
 
+  // Quitting (q / ctrl-c / SIGINT) aborts in-flight scan and RPC work via
+  // this controller. Without it, destroying the renderer leaves main()
+  // awaiting the pipeline — an invisible process holding a restored terminal.
+  const quit = new AbortController();
+  process.on("SIGINT", () => {
+    quit.abort();
+  });
+
   let renderer: CliRenderer | null = null;
   try {
-    renderer = await createCliRenderer({ exitOnCtrlC: true });
-    createRoot(renderer).render(<App />);
+    // exitOnCtrlC: false — ctrl-c is handled as a keypress in App so every
+    // quit path goes through the AbortController above.
+    renderer = await createCliRenderer({ exitOnCtrlC: false });
+    createRoot(renderer).render(<App onQuit={() => quit.abort()} />);
 
     // Pipeline runs alongside the UI; we await it so any rejection becomes
     // a real error path with proper terminal cleanup, instead of an
@@ -127,13 +137,18 @@ async function main(): Promise<void> {
       clients,
       clustersEnabled: options.clusters,
       canQueryPrograms,
+      signal: quit.signal,
     });
   } catch (err) {
     // Restore the terminal before printing — without destroy(), the user is
     // left in alternate-screen + raw mode and the error is invisible.
     renderer?.destroy();
-    process.stderr.write(`fatal: ${err instanceof Error ? err.message : String(err)}\n`);
-    process.exitCode = 1;
+    // A failure after the user asked to quit is expected fallout (aborted
+    // RPCs), not something to report.
+    if (!quit.signal.aborted) {
+      process.stderr.write(`fatal: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
   }
 }
 

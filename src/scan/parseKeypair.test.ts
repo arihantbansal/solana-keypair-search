@@ -77,15 +77,15 @@ describe("validateKeypairShape", () => {
   });
 });
 
-describe("parseKeypairFile", () => {
-  // Use a unique temp dir per test run; clean up at the end of each test.
-  function withTempFile(contents: string, fn: (path: string) => Promise<void>): Promise<void> {
-    const dir = mkdtempSync(join(tmpdir(), "kp-test-"));
-    const path = join(dir, "keypair.json");
-    writeFileSync(path, contents, "utf8");
-    return fn(path).finally(() => rmSync(dir, { recursive: true, force: true }));
-  }
+// Use a unique temp dir per test run; clean up at the end of each test.
+function withTempFile(contents: string, fn: (path: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "kp-test-"));
+  const path = join(dir, "keypair.json");
+  writeFileSync(path, contents, "utf8");
+  return fn(path).finally(() => rmSync(dir, { recursive: true, force: true }));
+}
 
+describe("parseKeypairFile", () => {
   test("returns null for a non-existent path", async () => {
     expect(await parseKeypairFile("/nonexistent/path/that/should/not/exist.json")).toBeNull();
   });

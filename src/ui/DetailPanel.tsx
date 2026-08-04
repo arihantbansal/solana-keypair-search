@@ -2,7 +2,6 @@ import React from "react";
 import type { Lamports } from "@solana/kit";
 import { useAppStore, selectCursorRow, reclaimableTotal } from "../state/store.ts";
 import type { LoadState, ReclaimableTotal, RowState } from "../state/types.ts";
-import type { ProgramRecord, BufferRecord } from "../rpc/programs.ts";
 import { formatBalanceCell, formatSol, shortAddress } from "./format.ts";
 
 /**
@@ -57,13 +56,23 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
         <text> </text>
       </box>
       <text fg="#888888">programs</text>
-      <ProgramsView state={row.programs} />
+      <RecordListView
+        state={row.programs}
+        itemKey={(p) => p.programDataAddress}
+        renderItem={(p) =>
+          `${p.programAddress === null ? "unresolved" : shortAddress(p.programAddress)} ${formatSol(p.lamports)} ◎`
+        }
+      />
 
       <box height={1}>
         <text> </text>
       </box>
       <text fg="#888888">buffers</text>
-      <BuffersView state={row.buffers} />
+      <RecordListView
+        state={row.buffers}
+        itemKey={(b) => b.bufferAddress}
+        renderItem={(b) => `${shortAddress(b.bufferAddress)} ${formatSol(b.lamports)} ◎`}
+      />
 
       <box height={1}>
         <text> </text>
@@ -106,10 +115,15 @@ function BalanceLine({
   );
 }
 
-function ProgramsView({
+/** One LoadState list renderer for both programs and buffers. */
+function RecordListView<T>({
   state,
+  itemKey,
+  renderItem,
 }: {
-  readonly state: LoadState<readonly ProgramRecord[]>;
+  readonly state: LoadState<readonly T[]>;
+  readonly itemKey: (item: T) => string;
+  readonly renderItem: (item: T) => string;
 }): React.ReactNode {
   switch (state.status) {
     case "pending":
@@ -124,38 +138,9 @@ function ProgramsView({
       }
       return (
         <box flexDirection="column">
-          {state.value.map((p) => (
-            <text key={p.programDataAddress} fg="#cccccc">
-              • {p.programAddress === null ? "unresolved" : shortAddress(p.programAddress)}{" "}
-              {formatSol(p.lamports)} ◎
-            </text>
-          ))}
-        </box>
-      );
-  }
-}
-
-function BuffersView({
-  state,
-}: {
-  readonly state: LoadState<readonly BufferRecord[]>;
-}): React.ReactNode {
-  switch (state.status) {
-    case "pending":
-      return <text fg="#666666">loading…</text>;
-    case "skipped":
-      return <text fg="#666666">{state.reason}</text>;
-    case "error":
-      return <text fg="#dd5555">error: {state.message}</text>;
-    case "loaded":
-      if (state.value.length === 0) {
-        return <text fg="#666666">none</text>;
-      }
-      return (
-        <box flexDirection="column">
-          {state.value.map((b) => (
-            <text key={b.bufferAddress} fg="#cccccc">
-              • {shortAddress(b.bufferAddress)} {formatSol(b.lamports)} ◎
+          {state.value.map((item) => (
+            <text key={itemKey(item)} fg="#cccccc">
+              • {renderItem(item)}
             </text>
           ))}
         </box>

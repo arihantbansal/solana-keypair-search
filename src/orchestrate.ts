@@ -6,11 +6,16 @@ import { fetchAccountSnapshots } from "./rpc/balances.ts";
 import { fetchBuffersByAuthority, fetchProgramsByAuthority } from "./rpc/programs.ts";
 import { PROGRAM_OWNERS } from "./rpc/constants.ts";
 import { useAppStore } from "./state/store.ts";
+import type { LoadState } from "./state/types.ts";
 
 /** Max addresses processed per RPC fan-out batch. */
 const FLUSH_BATCH_SIZE = 50;
 /** Concurrent program/buffer queries (each is a separate getProgramAccounts). */
 const PROGRAM_QUERY_CONCURRENCY = 4;
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : "rpc error";
+}
 
 /**
  * Orchestrate the scan → balances → programs/buffers pipeline.
@@ -155,7 +160,7 @@ async function fetchClusterBalances(
     if (signal.aborted) {
       return;
     }
-    const message = err instanceof Error ? err.message : "rpc error";
+    const message = errorMessage(err);
     for (const addr of addresses) {
       actions.setBalance(addr, cluster, { status: "error", message });
     }
@@ -168,6 +173,23 @@ async function fetchProgramsForBatch(
   signal: AbortSignal,
 ): Promise<void> {
   const { actions } = useAppStore.getState();
+
+  // Run one cell's query and record the outcome. An abort mid-query leaves
+  // the cell pending — a user-requested stop is not a failure.
+  const settleQuery = async <T>(
+    query: () => Promise<T>,
+    apply: (state: LoadState<T>) => void,
+  ): Promise<void> => {
+    try {
+      apply({ status: "loaded", value: await query() });
+    } catch (err) {
+      if (signal.aborted) {
+        return;
+      }
+      apply({ status: "error", message: errorMessage(err) });
+    }
+  };
+
   let cursor = 0;
   const next = async (): Promise<void> => {
     while (!signal.aborted && cursor < addresses.length) {
@@ -176,26 +198,14 @@ async function fetchProgramsForBatch(
       if (!addr) {
         continue;
       }
-      try {
-        const programs = await fetchProgramsByAuthority(clients.mainnet, addr, signal);
-        actions.setPrograms(addr, { status: "loaded", value: programs });
-      } catch (err) {
-        if (signal.aborted) {
-          return;
-        }
-        const message = err instanceof Error ? err.message : "rpc error";
-        actions.setPrograms(addr, { status: "error", message });
-      }
-      try {
-        const buffers = await fetchBuffersByAuthority(clients.mainnet, addr, signal);
-        actions.setBuffers(addr, { status: "loaded", value: buffers });
-      } catch (err) {
-        if (signal.aborted) {
-          return;
-        }
-        const message = err instanceof Error ? err.message : "rpc error";
-        actions.setBuffers(addr, { status: "error", message });
-      }
+      await settleQuery(
+        () => fetchProgramsByAuthority(clients.mainnet, addr, signal),
+        (state) => actions.setPrograms(addr, state),
+      );
+      await settleQuery(
+        () => fetchBuffersByAuthority(clients.mainnet, addr, signal),
+        (state) => actions.setBuffers(addr, state),
+      );
     }
   };
   await Promise.all(Array.from({ length: PROGRAM_QUERY_CONCURRENCY }, () => next()));

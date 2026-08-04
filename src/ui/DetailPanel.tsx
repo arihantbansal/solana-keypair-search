@@ -49,9 +49,9 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
       </box>
 
       <text fg="#888888">balances</text>
-      <BalanceLine label="mainnet" state={row.balances.mainnet.state} />
-      <BalanceLine label=" devnet" state={row.balances.devnet.state} />
-      <BalanceLine label="testnet" state={row.balances.testnet.state} />
+      <BalanceLine label="mainnet" state={row.balances.mainnet} />
+      <BalanceLine label=" devnet" state={row.balances.devnet} />
+      <BalanceLine label="testnet" state={row.balances.testnet} />
 
       <box height={1}>
         <text> </text>

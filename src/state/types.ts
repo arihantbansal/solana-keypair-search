@@ -16,10 +16,6 @@ export type LoadState<TValue> =
   | { readonly status: "skipped"; readonly reason: string }
   | { readonly status: "error"; readonly message: string };
 
-export interface BalanceCell {
-  readonly state: LoadState<Lamports>;
-}
-
 /**
  * Aggregate of a row's two reclaimable-rent sources (programs + buffers).
  *
@@ -46,7 +42,7 @@ export interface RowState {
   readonly paths: readonly string[];
   /** True if mainnet says this account is owned by a BPF loader. Hidden from list. */
   readonly isProgramKeypair: boolean;
-  readonly balances: Readonly<Record<Cluster, BalanceCell>>;
+  readonly balances: Readonly<Record<Cluster, LoadState<Lamports>>>;
   readonly programs: LoadState<readonly ProgramRecord[]>;
   readonly buffers: LoadState<readonly BufferRecord[]>;
 }

@@ -37,7 +37,7 @@ describe("addOrMergeKeypair", () => {
     expect(row?.address).toBe(A);
     expect(row?.paths).toEqual(["/path/a.json"]);
     expect(row?.isProgramKeypair).toBe(false);
-    expect(row?.balances.mainnet.state.status).toBe("pending");
+    expect(row?.balances.mainnet.status).toBe("pending");
     expect(row?.programs.status).toBe("pending");
     expect(row?.buffers.status).toBe("pending");
   });
@@ -160,9 +160,9 @@ describe("setBalance", () => {
     actions.addOrMergeKeypair(A, "/p");
     actions.setBalance(A, "mainnet", { status: "loaded", value: lamports(1_000_000_000n) });
     const row = useAppStore.getState().rows.get(A);
-    expect(row?.balances.mainnet.state.status).toBe("loaded");
-    expect(row?.balances.devnet.state.status).toBe("pending");
-    expect(row?.balances.testnet.state.status).toBe("pending");
+    expect(row?.balances.mainnet.status).toBe("loaded");
+    expect(row?.balances.devnet.status).toBe("pending");
+    expect(row?.balances.testnet.status).toBe("pending");
   });
 
   test("is a no-op for an unknown address", () => {

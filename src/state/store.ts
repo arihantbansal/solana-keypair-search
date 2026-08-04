@@ -66,11 +66,7 @@ const INITIAL_RPC: RpcStatusView = {
 
 function emptyBalances(): RowState["balances"] {
   const pending: LoadState<Lamports> = { status: "pending" };
-  return {
-    mainnet: { state: pending },
-    devnet: { state: pending },
-    testnet: { state: pending },
-  };
+  return { mainnet: pending, devnet: pending, testnet: pending };
 }
 
 /**
@@ -149,7 +145,7 @@ export const useAppStore = create<AppState>((set) => ({
           ...row,
           balances: {
             ...row.balances,
-            [cluster]: { state: next },
+            [cluster]: next,
           },
         };
         const rows = new Map(state.rows);
@@ -311,11 +307,11 @@ function compareRows(a: RowState, b: RowState, key: SortKey): number {
     case "address":
       return a.address.localeCompare(b.address);
     case "mainnet":
-      return compareLoadedLamports(a.balances.mainnet.state, b.balances.mainnet.state);
+      return compareLoadedLamports(a.balances.mainnet, b.balances.mainnet);
     case "devnet":
-      return compareLoadedLamports(a.balances.devnet.state, b.balances.devnet.state);
+      return compareLoadedLamports(a.balances.devnet, b.balances.devnet);
     case "testnet":
-      return compareLoadedLamports(a.balances.testnet.state, b.balances.testnet.state);
+      return compareLoadedLamports(a.balances.testnet, b.balances.testnet);
     case "programs":
       return countOf(a.programs) - countOf(b.programs);
     case "buffers": {

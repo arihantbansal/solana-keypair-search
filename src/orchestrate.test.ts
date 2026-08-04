@@ -165,8 +165,8 @@ describe("runPipeline", () => {
     const row = onlyRow();
     expect(row.programs).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.buffers).toEqual({ status: "skipped", reason: "mainnet disabled" });
-    expect(row.balances.mainnet.state).toEqual({ status: "skipped", reason: "mainnet disabled" });
-    expect(row.balances.devnet.state).toEqual({ status: "loaded", value: lamports(0n) });
+    expect(row.balances.mainnet).toEqual({ status: "skipped", reason: "mainnet disabled" });
+    expect(row.balances.devnet).toEqual({ status: "loaded", value: lamports(0n) });
   });
 
   test("mainnet enabled: program and buffer queries go to the mainnet endpoint", async () => {
@@ -188,7 +188,7 @@ describe("runPipeline", () => {
     const row = onlyRow();
     expect(row.programs).toEqual({ status: "loaded", value: [] });
     expect(row.buffers).toEqual({ status: "loaded", value: [] });
-    expect(row.balances.mainnet.state).toEqual({ status: "loaded", value: lamports(0n) });
+    expect(row.balances.mainnet).toEqual({ status: "loaded", value: lamports(0n) });
   });
 
   test("programs not permitted: skipped with the Helius reason, no getProgramAccounts", async () => {
@@ -255,7 +255,7 @@ describe("runPipeline", () => {
     });
 
     const row = onlyRow();
-    expect(row.balances.mainnet.state.status).toBe("pending");
+    expect(row.balances.mainnet.status).toBe("pending");
     expect(row.programs.status).toBe("pending");
     expect(row.buffers.status).toBe("pending");
   });

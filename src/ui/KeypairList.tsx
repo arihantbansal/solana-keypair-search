@@ -112,9 +112,9 @@ const Row = React.memo(function Row({ row, isCursor, isSelected }: RowProps): Re
       <text fg={fg}>{cursorMarker} </text>
       <text fg={fg}>{checkbox} </text>
       <text fg={fg}>{padCell(shortAddress(row.address), 11)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.mainnet.state), 11)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.devnet.state), 10)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.testnet.state), 10)}</text>
+      <text fg={fg}>{padCell(formatBalanceCell(row.balances.mainnet), 11)}</text>
+      <text fg={fg}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>
+      <text fg={fg}>{padCell(formatBalanceCell(row.balances.testnet), 10)}</text>
       <text fg={fg}>{padCell(formatCountCell(row.programs), 6)}</text>
       <text fg={fg}>{padCell(reclaimText, 8)}</text>
     </box>

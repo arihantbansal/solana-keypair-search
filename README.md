@@ -117,7 +117,7 @@ emulators (iTerm2, Alacritty, Kitty, WezTerm, recent xterm).
 
 ```bash
 bun run dev          # Run the TUI
-bun run check        # Typecheck, lint, format check, and tests
+bun run check        # Typecheck, lint, format check, tests, and build
 bun run test         # Tests only
 bun run lint         # oxlint
 bun run format       # oxfmt
@@ -126,4 +126,4 @@ bun run build        # Bundle to dist/
 
 The codebase uses strict TypeScript (`exactOptionalPropertyTypes`,
 `noPropertyAccessFromIndexSignature`, no `any`, no non-null assertions, no
-type assertions). All four checks must pass before a commit.
+type assertions). All checks must pass before a commit.

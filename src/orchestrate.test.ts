@@ -191,6 +191,23 @@ describe("runPipeline", () => {
     });
   });
 
+  test("mainnet disabled without a key: skip reason names mainnet, not Helius", async () => {
+    await withTempDir(async (dir) => {
+      writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
+      await runPipeline({
+        roots: [dir],
+        clients,
+        clustersEnabled: new Set<Cluster>(["devnet"]),
+        canQueryPrograms: false,
+        signal: new AbortController().signal,
+      });
+    });
+
+    const row = onlyRow();
+    expect(row.programs).toEqual({ status: "skipped", reason: "mainnet disabled" });
+    expect(row.buffers).toEqual({ status: "skipped", reason: "mainnet disabled" });
+  });
+
   test("abort stops the pipeline promptly and leaves cells pending, not errored", async () => {
     hangRequests = true;
     const controller = new AbortController();

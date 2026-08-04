@@ -51,9 +51,11 @@ export async function runPipeline(opts: {
   // user who disables mainnet must not have their address inventory sent to
   // a mainnet RPC anyway.
   const programsEnabled = opts.canQueryPrograms && opts.clustersEnabled.has("mainnet");
-  const programsSkipReason = opts.canQueryPrograms
-    ? "mainnet disabled"
-    : "set HELIUS_API_KEY to enable";
+  // Name the actual blocker first: with mainnet disabled, no API key would
+  // change anything — the Helius hint would send the user on a wrong errand.
+  const programsSkipReason = opts.clustersEnabled.has("mainnet")
+    ? "set HELIUS_API_KEY to enable"
+    : "mainnet disabled";
 
   const flushOnce = async (): Promise<void> => {
     if (opts.signal.aborted || pendingAddresses.length === 0) {

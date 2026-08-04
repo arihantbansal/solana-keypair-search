@@ -16,9 +16,14 @@ export function StatusBar(): React.ReactNode {
     : `scanning… ${scan.filesSeen} files · ${scan.keypairsFound} keypairs`;
   const selectionText = selectionSize > 0 ? ` · ${selectionSize} selected` : "";
 
+  // Distinguish "mainnet deliberately excluded" from "no permissive
+  // endpoint" — telling a `--networks devnet` user to set HELIUS_API_KEY
+  // would be wrong on both counts.
   const rpcText = rpc.canQueryPrograms
     ? "RPC: programs ✓"
-    : "RPC: balances only (set HELIUS_API_KEY for programs/buffers)";
+    : rpc.clustersEnabled.has("mainnet")
+      ? "RPC: balances only (set HELIUS_API_KEY for programs/buffers)"
+      : "RPC: balances only (mainnet not selected)";
 
   return (
     <box

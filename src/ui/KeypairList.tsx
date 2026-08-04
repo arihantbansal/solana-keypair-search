@@ -23,7 +23,12 @@ import {
  * the cursor moves to a new row, mirroring `Element.scrollIntoView({ block:
  * "nearest" })` from CSSOM.
  */
-export function KeypairList(): React.ReactNode {
+export function KeypairList({
+  compact = false,
+}: {
+  /** Drop the devnet/testnet columns — narrow terminals keep the money columns. */
+  readonly compact?: boolean;
+}): React.ReactNode {
   const rows = useAppStore(selectVisibleRows);
   const cursorAddress = useAppStore((s) => s.cursorAddress);
   const selection = useAppStore((s) => s.selection);
@@ -58,13 +63,15 @@ export function KeypairList(): React.ReactNode {
       <box flexDirection="row" height={1}>
         <text fg="#888888">{padCell("  addr      ", 13)}</text>
         <text fg="#888888">{padCell(headerLabel("mainnet", "mainnet"), 11)}</text>
-        <text fg="#888888">{padCell(headerLabel("devnet", "devnet"), 10)}</text>
-        <text fg="#888888">{padCell(headerLabel("testnet", "testnet"), 10)}</text>
+        {compact ? null : <text fg="#888888">{padCell(headerLabel("devnet", "devnet"), 10)}</text>}
+        {compact ? null : (
+          <text fg="#888888">{padCell(headerLabel("testnet", "testnet"), 10)}</text>
+        )}
         <text fg="#888888">{padCell(headerLabel("programs", "prog"), 6)}</text>
         <text fg="#888888">{padCell(headerLabel("buffers", "rent"), 8)}</text>
       </box>
       <box height={1}>
-        <text fg="#444444">{"─".repeat(60)}</text>
+        <text fg="#444444">{"─".repeat(compact ? 40 : 60)}</text>
       </box>
       {rows.length === 0 ? (
         <box paddingTop={1}>
@@ -78,6 +85,7 @@ export function KeypairList(): React.ReactNode {
               row={row}
               isCursor={row.address === cursorAddress && focusRegion === "list"}
               isSelected={selection.has(row.address)}
+              compact={compact}
             />
           ))}
         </scrollbox>
@@ -90,6 +98,7 @@ interface RowProps {
   readonly row: RowState;
   readonly isCursor: boolean;
   readonly isSelected: boolean;
+  readonly compact: boolean;
 }
 
 /**
@@ -99,7 +108,12 @@ interface RowProps {
  * through the rest of the map, so React.memo's shallow comparison correctly
  * skips every untouched row.
  */
-const Row = React.memo(function Row({ row, isCursor, isSelected }: RowProps): React.ReactNode {
+const Row = React.memo(function Row({
+  row,
+  isCursor,
+  isSelected,
+  compact,
+}: RowProps): React.ReactNode {
   const checkbox = isSelected ? "[x]" : "[ ]";
   const cursorMarker = isCursor ? "▸" : " ";
   const reclaimText = formatReclaimableCell(reclaimableTotal(row));
@@ -113,8 +127,8 @@ const Row = React.memo(function Row({ row, isCursor, isSelected }: RowProps): Re
       <text fg={fg}>{checkbox} </text>
       <text fg={fg}>{padCell(shortAddress(row.address), 11)}</text>
       <text fg={fg}>{padCell(formatBalanceCell(row.balances.mainnet), 11)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.testnet), 10)}</text>
+      {compact ? null : <text fg={fg}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>}
+      {compact ? null : <text fg={fg}>{padCell(formatBalanceCell(row.balances.testnet), 10)}</text>}
       <text fg={fg}>{padCell(formatCountCell(row.programs), 6)}</text>
       <text fg={fg}>{padCell(reclaimText, 8)}</text>
     </box>

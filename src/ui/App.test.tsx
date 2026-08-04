@@ -18,7 +18,7 @@ afterEach(() => {
   setup = undefined;
 });
 
-async function renderApp(onQuit: () => void, width = 80, height = 24): Promise<TestRendererSetup> {
+async function renderApp(onQuit: () => void, width = 120, height = 24): Promise<TestRendererSetup> {
   const s = await testRender(<App onQuit={onQuit} />, { width, height });
   disableActWarnings();
   setup = s;
@@ -84,5 +84,47 @@ describe("App", () => {
     s.resize(30, 10);
     await s.renderOnce();
     expect(s.captureCharFrame()).toContain("scanning");
+  });
+});
+
+describe("responsive layout", () => {
+  test("splits list and detail at wide widths", async () => {
+    const s = await renderApp(noop, 120, 24);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("keypairs");
+    expect(frame).toContain("detail");
+  });
+
+  test("renders only the focused pane below the split width", async () => {
+    const s = await renderApp(noop, 80, 24);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("keypairs");
+    expect(frame).not.toContain("detail");
+  });
+
+  test("tab swaps the visible pane in single-pane mode", async () => {
+    const s = await renderApp(noop, 80, 24);
+    s.mockInput.pressTab();
+    const frame = await s.waitForFrame((f) => f.includes("detail"));
+    expect(frame).not.toContain("keypairs");
+  });
+
+  test("drops devnet and testnet columns below the compact width", async () => {
+    const s = await renderApp(noop, 50, 24);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("mainnet");
+    expect(frame).not.toContain("devnet");
+    expect(frame).not.toContain("testnet");
+  });
+
+  test("resize switches between split and single-pane", async () => {
+    const s = await renderApp(noop, 120, 24);
+    expect(s.captureCharFrame()).toContain("detail");
+
+    s.resize(80, 24);
+    await s.waitForFrame((f) => !f.includes("detail") && f.includes("keypairs"));
+
+    s.resize(120, 24);
+    await s.waitForFrame((f) => f.includes("detail"));
   });
 });

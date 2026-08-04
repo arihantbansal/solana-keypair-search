@@ -1,5 +1,5 @@
 import React from "react";
-import { useKeyboard, useRenderer } from "@opentui/react";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useAppStore } from "../state/store.ts";
 import { StatusBar } from "./StatusBar.tsx";
 import { HelpBar } from "./HelpBar.tsx";
@@ -15,6 +15,11 @@ const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
   "5": "programs",
   "6": "buffers",
 };
+
+/** At or above this width, list and detail render side by side. */
+const SPLIT_MIN_WIDTH = 108;
+/** Below this width the list drops its devnet/testnet columns. */
+const COMPACT_COLUMNS_WIDTH = 64;
 
 /**
  * Root component. Owns the keyboard handler and the split-pane layout.
@@ -33,11 +38,17 @@ const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
  * Enter copies the current selection to the system clipboard via OSC 52.
  * This is the tool's primary "extraction" path — without it the user can
  * see addresses but can't get them out of the TUI.
+ *
+ * Layout is responsive: at ≥108 columns list and detail sit side by side;
+ * below that only the focused pane renders and tab swaps between them;
+ * below 64 the list drops its devnet/testnet columns to stay readable.
  */
 export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNode {
   const renderer = useRenderer();
   const focusRegion = useAppStore((s) => s.focusRegion);
   const actions = useAppStore((s) => s.actions);
+  const { width } = useTerminalDimensions();
+  const split = width >= SPLIT_MIN_WIDTH;
 
   useKeyboard((key) => {
     if (key.name === "q" || (key.ctrl && key.name === "c")) {
@@ -93,8 +104,10 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
     <box flexDirection="column" width="100%" height="100%">
       <StatusBar />
       <box flexDirection="row" flexGrow={1}>
-        <KeypairList />
-        <DetailPanel />
+        {split || focusRegion === "list" ? (
+          <KeypairList compact={width < COMPACT_COLUMNS_WIDTH} />
+        ) : null}
+        {split || focusRegion === "detail" ? <DetailPanel fill={!split} /> : null}
       </box>
       <HelpBar />
     </box>

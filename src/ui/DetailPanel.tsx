@@ -15,14 +15,21 @@ import { formatBalanceCell, formatSol, shortAddress } from "./format.ts";
  * global handler ignores arrows unless the list is focused, so the two never
  * fight. Border highlight is driven directly from `focusRegion`.
  */
-export function DetailPanel(): React.ReactNode {
+export function DetailPanel({
+  fill = false,
+}: {
+  /** Grow to the full terminal width — single-pane mode below the split width. */
+  readonly fill?: boolean;
+}): React.ReactNode {
   const row = useAppStore(selectCursorRow);
   const focusRegion = useAppStore((s) => s.focusRegion);
+  const fillProps = fill ? { flexGrow: 1 } : {};
 
   return (
     <box
       flexDirection="column"
       width={42}
+      {...fillProps}
       border
       borderColor={focusRegion === "detail" ? "#5599ff" : "#444444"}
       title=" detail "

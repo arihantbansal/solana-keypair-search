@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { KNOWN_GOOD, withTempFile } from "../testkit.ts";
 import { parseKeypairFile, validateKeypairShape } from "./parseKeypair.ts";
 
 // Deterministic 64-byte array; values in range. Hoisted out of describe()
@@ -77,14 +75,6 @@ describe("validateKeypairShape", () => {
   });
 });
 
-// Use a unique temp dir per test run; clean up at the end of each test.
-function withTempFile(contents: string, fn: (path: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "kp-test-"));
-  const path = join(dir, "keypair.json");
-  writeFileSync(path, contents, "utf8");
-  return fn(path).finally(() => rmSync(dir, { recursive: true, force: true }));
-}
-
 describe("parseKeypairFile", () => {
   test("returns null for a non-existent path", async () => {
     expect(await parseKeypairFile("/nonexistent/path/that/should/not/exist.json")).toBeNull();
@@ -111,15 +101,7 @@ describe("parseKeypairFile", () => {
   });
 
   test("returns a parsed keypair for a known-good fixture", async () => {
-    // Generated once and pinned; the test does not need a live RPC.
-    // Bytes correspond to a real Ed25519 keypair (32-byte seed + 32-byte pubkey).
-    const knownGood = [
-      174, 47, 154, 16, 202, 193, 206, 113, 199, 190, 53, 133, 169, 175, 31, 56, 222, 53, 138, 189,
-      224, 216, 117, 173, 10, 149, 53, 45, 73, 251, 237, 246, 15, 185, 186, 82, 177, 240, 148, 69,
-      241, 227, 167, 80, 141, 89, 240, 121, 121, 35, 172, 247, 68, 251, 226, 218, 48, 63, 176, 109,
-      168, 89, 238, 135,
-    ];
-    await withTempFile(JSON.stringify(knownGood), async (path) => {
+    await withTempFile(JSON.stringify(KNOWN_GOOD), async (path) => {
       const result = await parseKeypairFile(path);
       expect(result).not.toBeNull();
       expect(result?.path).toBe(path);

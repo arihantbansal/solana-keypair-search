@@ -1,35 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
-import { address } from "@solana/kit";
-import type { Address } from "@solana/kit";
 import { useAppStore } from "../state/store.ts";
+import { A, B, resetStore } from "../testkit.ts";
 import { App } from "./App.tsx";
-
-const A: Address = address("11111111111111111111111111111111");
-const B: Address = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-
-const INITIAL_STATE = useAppStore.getState();
 
 // The renderer under test. Quit tests destroy it through App's own handler,
 // so cleanup must tolerate an already-destroyed renderer.
 let setup: TestRendererSetup | undefined;
 
-beforeEach(() => {
-  useAppStore.setState({
-    rpc: INITIAL_STATE.rpc,
-    // Reset scan literally rather than from a module-load snapshot: test
-    // files share the singleton store, and a snapshot captured after the
-    // pipeline tests run would propagate their dirty scan state.
-    scan: { filesSeen: 0, keypairsFound: 0, done: false },
-    rows: new Map(),
-    selection: new Set(),
-    cursorAddress: null,
-    focusRegion: "list",
-    sortKey: "address",
-    sortDescending: false,
-  });
-});
+beforeEach(resetStore);
 
 afterEach(() => {
   if (setup !== undefined && !setup.renderer.isDestroyed) {

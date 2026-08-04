@@ -1,26 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
-import { address, lamports } from "@solana/kit";
-import type { Address } from "@solana/kit";
+import { lamports } from "@solana/kit";
 import type { ProgramRecord } from "../rpc/programs.ts";
 import { useAppStore } from "../state/store.ts";
+import { A, numberedAddress, resetStore } from "../testkit.ts";
 import { DetailPanel } from "./DetailPanel.tsx";
-
-const A: Address = address("11111111111111111111111111111111");
-
-// In a 32-char base58 string of leading '1's, the trailing character decodes
-// to the 32nd byte (leading '1's are leading zero bytes), so every alphabet
-// index yields a valid, distinct address.
-const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-
-function numberedAddress(index: number): Address {
-  const ch = BASE58_ALPHABET[index];
-  if (ch === undefined) {
-    throw new Error("address index out of range");
-  }
-  return address(`1111111111111111111111111111111${ch}`);
-}
 
 function program(index: number, value: bigint): ProgramRecord {
   return {
@@ -30,24 +15,10 @@ function program(index: number, value: bigint): ProgramRecord {
   };
 }
 
-const INITIAL_STATE = useAppStore.getState();
-
 let setup: TestRendererSetup | undefined;
 
 beforeEach(() => {
-  useAppStore.setState({
-    rpc: INITIAL_STATE.rpc,
-    // Reset scan literally rather than from a module-load snapshot: test
-    // files share the singleton store, and a snapshot captured after the
-    // pipeline tests run would propagate their dirty scan state.
-    scan: { filesSeen: 0, keypairsFound: 0, done: false },
-    rows: new Map(),
-    selection: new Set(),
-    cursorAddress: null,
-    focusRegion: "list",
-    sortKey: "address",
-    sortDescending: false,
-  });
+  resetStore();
   const { actions } = useAppStore.getState();
   actions.addOrMergeKeypair(A, "/wallets/a.json");
   useAppStore.setState({ cursorAddress: A });

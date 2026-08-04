@@ -1,33 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { address, lamports } from "@solana/kit";
+import { lamports } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import type { BufferRecord, ProgramRecord } from "../rpc/programs.ts";
+import { A, B, C, resetStore } from "../testkit.ts";
 import type { RowState } from "./types.ts";
 import { reclaimableTotal, selectVisibleRows, useAppStore } from "./store.ts";
 
-// Three real, distinct base58 program IDs with valid 32-byte decodes.
-// Picked and named so they sort in alphabetical order under the test's
-// "address ASC" sort: '1' (0x31) < 'A' (0x41) < 'T' (0x54).
-const A: Address = address("11111111111111111111111111111111");
-const B: Address = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-const C: Address = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-
-const INITIAL_STATE = useAppStore.getState();
-
-beforeEach(() => {
-  // Reset the singleton store. Sort by address ASC so the visible row order
-  // is fully deterministic regardless of insertion order: [A, B, C].
-  useAppStore.setState({
-    rpc: INITIAL_STATE.rpc,
-    scan: INITIAL_STATE.scan,
-    rows: new Map(),
-    selection: new Set(),
-    cursorAddress: null,
-    focusRegion: "list",
-    sortKey: "address",
-    sortDescending: false,
-  });
-});
+beforeEach(resetStore);
 
 describe("addOrMergeKeypair", () => {
   test("inserts a new row with all-pending state", () => {

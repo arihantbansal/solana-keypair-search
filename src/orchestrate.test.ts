@@ -1,21 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lamports } from "@solana/kit";
 import { runPipeline } from "./orchestrate.ts";
 import { createClients, type Cluster, type RpcClients } from "./rpc/clients.ts";
 import { useAppStore } from "./state/store.ts";
 import type { RowState } from "./state/types.ts";
-
-// Same pinned fixture as parseKeypair.test.ts: a real Ed25519 keypair
-// (32-byte seed + 32-byte pubkey). Duplicated so each test file stands alone.
-const KNOWN_GOOD: readonly number[] = [
-  174, 47, 154, 16, 202, 193, 206, 113, 199, 190, 53, 133, 169, 175, 31, 56, 222, 53, 138, 189, 224,
-  216, 117, 173, 10, 149, 53, 45, 73, 251, 237, 246, 15, 185, 186, 82, 177, 240, 148, 69, 241, 227,
-  167, 80, 141, 89, 240, 121, 121, 35, 172, 247, 68, 251, 226, 218, 48, 63, 176, 109, 168, 89, 238,
-  135,
-];
+import { KNOWN_GOOD, resetStore, withTempDir } from "./testkit.ts";
 
 const MAINNET_URL = "http://mainnet.test";
 const DEVNET_URL = "http://devnet.test";
@@ -78,21 +69,10 @@ const requests: RecordedRequest[] = [];
 let hangRequests = false;
 let clients: RpcClients;
 const originalFetch = globalThis.fetch;
-const INITIAL_STATE = useAppStore.getState();
-
 beforeEach(() => {
   requests.length = 0;
   hangRequests = false;
-  useAppStore.setState({
-    rpc: INITIAL_STATE.rpc,
-    scan: INITIAL_STATE.scan,
-    rows: new Map(),
-    selection: new Set(),
-    cursorAddress: null,
-    focusRegion: "list",
-    sortKey: "address",
-    sortDescending: false,
-  });
+  resetStore();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     writable: true,
@@ -131,11 +111,6 @@ afterEach(() => {
     value: originalFetch,
   });
 });
-
-function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "pipeline-test-"));
-  return fn(dir).finally(() => rmSync(dir, { recursive: true, force: true }));
-}
 
 function onlyRow(): RowState {
   const rows = [...useAppStore.getState().rows.values()];

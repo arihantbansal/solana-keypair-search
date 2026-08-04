@@ -1,24 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createKeyPairSignerFromBytes } from "@solana/kit";
+import { KNOWN_GOOD, withTempDir } from "../testkit.ts";
 import { runScan, type ScanProgress } from "./runScan.ts";
 import type { ParsedKeypair } from "./parseKeypair.ts";
-
-// Same pinned fixture as parseKeypair.test.ts: a real Ed25519 keypair
-// (32-byte seed + 32-byte pubkey). Duplicated so each test file stands alone.
-const KNOWN_GOOD: readonly number[] = [
-  174, 47, 154, 16, 202, 193, 206, 113, 199, 190, 53, 133, 169, 175, 31, 56, 222, 53, 138, 189, 224,
-  216, 117, 173, 10, 149, 53, 45, 73, 251, 237, 246, 15, 185, 186, 82, 177, 240, 148, 69, 241, 227,
-  167, 80, 141, 89, 240, 121, 121, 35, 172, 247, 68, 251, 226, 218, 48, 63, 176, 109, 168, 89, 238,
-  135,
-];
-
-function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "scan-test-"));
-  return fn(dir).finally(() => rmSync(dir, { recursive: true, force: true }));
-}
 
 describe("runScan", () => {
   test("discovers a real keypair and skips extension-gated files and pruned dirs", async () => {

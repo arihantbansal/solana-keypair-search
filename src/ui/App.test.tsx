@@ -74,16 +74,31 @@ describe("App", () => {
     expect(copied).toEqual([B]);
   });
 
-  test("renders in a narrow terminal without crashing", async () => {
+  test("shows a clear minimum-size state in a narrow terminal", async () => {
     const s = await renderApp(noop, 30, 10);
-    expect(s.captureCharFrame()).toContain("scanning");
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("terminal too small");
+    expect(frame).toContain("40x8");
+    expect(frame).not.toContain("keypairs");
   });
 
-  test("survives a resize down to a narrow terminal", async () => {
+  test("switches to the minimum-size state after resize", async () => {
     const s = await renderApp(noop);
     s.resize(30, 10);
-    await s.renderOnce();
-    expect(s.captureCharFrame()).toContain("scanning");
+    const frame = await s.waitForFrame((next) => next.includes("terminal too small"));
+    expect(frame).not.toContain("keypairs");
+  });
+
+  test("shows the minimum-size state when terminal height is too small", async () => {
+    const s = await renderApp(noop, 80, 6);
+    expect(s.captureCharFrame()).toContain("terminal too small");
+  });
+
+  test("renders the application at the documented minimum size", async () => {
+    const s = await renderApp(noop, 40, 8);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("keypairs");
+    expect(frame).not.toContain("terminal too small");
   });
 });
 

@@ -13,9 +13,9 @@ describe("formatSol", () => {
     expect(formatSol(0n)).toBe("0");
   });
 
-  test("1 lamport renders as '0' (below 4-decimal precision)", () => {
-    // 1 lamport = 1e-9 SOL; the 4-decimal cap floors this to 0.
-    expect(formatSol(1n)).toBe("0");
+  test("positive dust is never rendered as zero", () => {
+    expect(formatSol(1n)).toBe("<0.0001");
+    expect(formatSol(99_999n)).toBe("<0.0001");
   });
 
   test("100_000 lamports = 0.0001 SOL", () => {

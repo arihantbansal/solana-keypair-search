@@ -20,6 +20,8 @@ const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
 const SPLIT_MIN_WIDTH = 108;
 /** Below this width the list drops its devnet/testnet columns. */
 const COMPACT_COLUMNS_WIDTH = 64;
+const MIN_TERMINAL_WIDTH = 40;
+const MIN_TERMINAL_HEIGHT = 8;
 
 /**
  * Root component. Owns the keyboard handler and the split-pane layout.
@@ -41,13 +43,14 @@ const COMPACT_COLUMNS_WIDTH = 64;
  *
  * Layout is responsive: at ≥108 columns list and detail sit side by side;
  * below that only the focused pane renders and tab swaps between them;
- * below 64 the list drops its devnet/testnet columns to stay readable.
+ * below 64 the list drops its devnet/testnet columns to stay readable. Below
+ * the minimum usable dimensions, a resize prompt replaces clipped controls.
  */
 export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNode {
   const renderer = useRenderer();
   const focusRegion = useAppStore((s) => s.focusRegion);
   const actions = useAppStore((s) => s.actions);
-  const { width } = useTerminalDimensions();
+  const { width, height } = useTerminalDimensions();
   const split = width >= SPLIT_MIN_WIDTH;
 
   useKeyboard((key) => {
@@ -99,6 +102,22 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
       return;
     }
   });
+
+  if (width < MIN_TERMINAL_WIDTH || height < MIN_TERMINAL_HEIGHT) {
+    return (
+      <box
+        flexDirection="column"
+        width="100%"
+        height="100%"
+        alignItems="center"
+        justifyContent="center"
+      >
+        <text fg="#ffffff">terminal too small</text>
+        <text fg="#888888">resize to 40x8 or larger</text>
+        <text fg="#666666">q quit</text>
+      </box>
+    );
+  }
 
   return (
     <box flexDirection="column" width="100%" height="100%">

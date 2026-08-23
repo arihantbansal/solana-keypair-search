@@ -1,3 +1,4 @@
+import { getAddressDecoder, getBase58Decoder, getBase64Encoder, getU32Encoder } from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
 import type { SolanaRpc } from "./clients.ts";
 import { asBase58EncodedBytes } from "./brand.ts";
@@ -34,16 +35,60 @@ export interface BufferRecord {
  * the ProgramData PDA where the bytecode actually lives.
  */
 const PROGRAM_ACCOUNT_SIZE = 36n;
-const PROGRAM_ACCOUNT_PROGRAMDATA_OFFSET = 4n;
+const PROGRAM_DISCRIMINATOR = loaderStateDiscriminator(2);
+const PROGRAM_DATA_DISCRIMINATOR = loaderStateDiscriminator(3);
+const BUFFER_DISCRIMINATOR = loaderStateDiscriminator(1);
 
-/**
- * Concurrency cap for the per-ProgramData → Program account resolution.
- * Each lookup is a `getProgramAccounts` call against the loader, which most
- * RPCs aggressively rate-limit. Unbounded `Promise.all` over a wallet with
- * many programs would burst past the limit on the first authority that owns
- * a non-trivial number of deployments.
- */
-const RESOLVE_PROGRAM_CONCURRENCY = 4;
+function loaderStateDiscriminator(value: number) {
+  const bytes = getU32Encoder().encode(value);
+  return asBase58EncodedBytes(getBase58Decoder().decode(bytes));
+}
+
+/** Resolve a ProgramData account to its user-facing Program ID. */
+export type ProgramAddressResolver = (programDataAddress: Address) => Promise<Address | null>;
+
+/** Build a lazy, once-per-scan index from ProgramData addresses to Program IDs. */
+export function createProgramAddressResolver(
+  rpc: SolanaRpc,
+  signal: AbortSignal,
+): ProgramAddressResolver {
+  let indexPromise: Promise<ReadonlyMap<Address, Address>> | null = null;
+  return async (programDataAddress) => {
+    indexPromise ??= fetchProgramIndex(rpc, signal);
+    return (await indexPromise).get(programDataAddress) ?? null;
+  };
+}
+
+async function fetchProgramIndex(
+  rpc: SolanaRpc,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<Address, Address>> {
+  const accounts = await rpc
+    .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
+      encoding: "base64",
+      commitment: "confirmed",
+      dataSlice: { offset: 4, length: 32 },
+      filters: [
+        { dataSize: PROGRAM_ACCOUNT_SIZE },
+        {
+          memcmp: {
+            offset: 0n,
+            bytes: PROGRAM_DISCRIMINATOR,
+            encoding: "base58",
+          },
+        },
+      ],
+    })
+    .send({ abortSignal: signal });
+
+  const index = new Map<Address, Address>();
+  for (const entry of accounts) {
+    const bytes = getBase64Encoder().encode(entry.account.data[0]);
+    const programDataAddress = getAddressDecoder().decode(bytes);
+    index.set(programDataAddress, entry.pubkey);
+  }
+  return index;
+}
 
 /**
  * Fetch all programs whose `upgrade_authority` matches the given wallet.
@@ -60,6 +105,7 @@ const RESOLVE_PROGRAM_CONCURRENCY = 4;
 export async function fetchProgramsByAuthority(
   rpc: SolanaRpc,
   authority: Address,
+  resolveProgramAddress: ProgramAddressResolver,
   signal: AbortSignal,
 ): Promise<ProgramRecord[]> {
   // Step 1: find ProgramData accounts authored by this wallet.
@@ -71,6 +117,13 @@ export async function fetchProgramsByAuthority(
       filters: [
         {
           memcmp: {
+            offset: 0n,
+            bytes: PROGRAM_DATA_DISCRIMINATOR,
+            encoding: "base58",
+          },
+        },
+        {
+          memcmp: {
             offset: PROGRAM_DATA_AUTHORITY_OFFSET,
             bytes: asBase58EncodedBytes(authority),
             encoding: "base58",
@@ -80,59 +133,16 @@ export async function fetchProgramsByAuthority(
     })
     .send({ abortSignal: signal });
 
-  // Step 2: for each ProgramData PDA, resolve the matching Program account.
-  // Each lookup is independent but bounded by `RESOLVE_PROGRAM_CONCURRENCY`
-  // — see the constant for why unbounded fan-out is wrong here.
-  const results: ProgramRecord[] = Array.from({ length: programDataAccounts.length });
-  let cursor = 0;
-  const worker = async (): Promise<void> => {
-    while (!signal.aborted && cursor < programDataAccounts.length) {
-      const i = cursor++;
-      const entry = programDataAccounts[i];
-      if (!entry) {
-        continue;
-      }
-      const programAddress = await resolveProgramFromProgramData(rpc, entry.pubkey, signal);
-      results[i] = {
+  return Promise.all(
+    programDataAccounts.map(async (entry) => {
+      const programAddress = await resolveProgramAddress(entry.pubkey);
+      return {
         programAddress,
         programDataAddress: entry.pubkey,
         lamports: entry.account.lamports,
       };
-    }
-  };
-  await Promise.all(Array.from({ length: RESOLVE_PROGRAM_CONCURRENCY }, () => worker()));
-  return results;
-}
-
-/**
- * Find the Program account that points to the given ProgramData PDA.
- * Returns null if no matching Program account exists (shouldn't happen for
- * a properly deployed program, but we don't crash on edge cases).
- */
-async function resolveProgramFromProgramData(
-  rpc: SolanaRpc,
-  programDataAddress: Address,
-  signal: AbortSignal,
-): Promise<Address | null> {
-  const matches = await rpc
-    .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
-      encoding: "base64",
-      commitment: "confirmed",
-      dataSlice: { offset: 0, length: 0 },
-      filters: [
-        { dataSize: PROGRAM_ACCOUNT_SIZE },
-        {
-          memcmp: {
-            offset: PROGRAM_ACCOUNT_PROGRAMDATA_OFFSET,
-            bytes: asBase58EncodedBytes(programDataAddress),
-            encoding: "base58",
-          },
-        },
-      ],
-    })
-    .send({ abortSignal: signal });
-
-  return matches[0]?.pubkey ?? null;
+    }),
+  );
 }
 
 /**
@@ -154,6 +164,13 @@ export async function fetchBuffersByAuthority(
       commitment: "confirmed",
       dataSlice: { offset: 0, length: 0 },
       filters: [
+        {
+          memcmp: {
+            offset: 0n,
+            bytes: BUFFER_DISCRIMINATOR,
+            encoding: "base58",
+          },
+        },
         {
           memcmp: {
             offset: BUFFER_AUTHORITY_OFFSET,

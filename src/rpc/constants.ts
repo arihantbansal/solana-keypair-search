@@ -11,9 +11,9 @@ import { LOADER_V3_PROGRAM_ADDRESS } from "@solana-program/loader-v3";
 export const BPF_LOADER_UPGRADEABLE: Address = LOADER_V3_PROGRAM_ADDRESS;
 
 /** Older non-upgradable BPF loaders. Programs deployed via these cannot be closed. */
-export const BPF_LOADER_2: Address = address("BPFLoader2111111111111111111111111111111111");
+const BPF_LOADER_2: Address = address("BPFLoader2111111111111111111111111111111111");
 
-export const BPF_LOADER_1: Address = address("BPFLoader1111111111111111111111111111111111");
+const BPF_LOADER_1: Address = address("BPFLoader1111111111111111111111111111111111");
 
 /** System Program — owner of every regular wallet account. */
 export const SYSTEM_PROGRAM: Address = address("11111111111111111111111111111111");

@@ -155,24 +155,37 @@ function fastSkipByExtension(name: string): boolean {
 }
 
 /**
- * Return the roots that cannot be scanned (missing, or not a directory).
+ * Return the roots that cannot be opened for scanning.
  * Used by the CLI to warn about mistyped explicit roots — the walk itself
  * silently skips bad roots because a missing default root
  * (~/.config/solana on a fresh machine) is normal.
  */
 export async function findInaccessibleRoots(roots: readonly string[]): Promise<string[]> {
-  const bad: string[] = [];
-  for (const root of roots) {
-    try {
-      const s = await stat(root);
-      if (!s.isDirectory()) {
-        bad.push(root);
-      }
-    } catch {
-      bad.push(root);
+  const checks = await Promise.all(
+    roots.map(async (root) => ({ root, accessible: await canOpenDirectory(root) })),
+  );
+  const inaccessible: string[] = [];
+  for (const check of checks) {
+    if (!check.accessible) {
+      inaccessible.push(check.root);
     }
   }
-  return bad;
+  return inaccessible;
+}
+
+async function canOpenDirectory(path: string): Promise<boolean> {
+  try {
+    const handle = await opendir(path);
+    try {
+      // Bun defers some opendir errors until the first read.
+      await handle.read();
+    } finally {
+      await handle.close();
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

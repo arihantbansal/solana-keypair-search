@@ -4,8 +4,7 @@ import type { Address } from "@solana/kit";
 
 /**
  * A successfully validated keypair file.
- * The secret bytes are intentionally NOT retained — we only keep the
- * file path so we can re-read on demand when (later) signing a tx.
+ * Secret bytes are intentionally not retained; this tool never signs.
  */
 export interface ParsedKeypair {
   readonly path: string;
@@ -40,7 +39,7 @@ export function validateKeypairShape(parsed: unknown): Uint8Array | null {
   return bytes;
 }
 
-/** Securely overwrite a buffer's contents with zeros before letting it be GC'd. */
+/** Best-effort overwrite before releasing the buffer to garbage collection. */
 function zeroize(buffer: Uint8Array): void {
   buffer.fill(0);
 }

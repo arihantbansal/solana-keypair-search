@@ -3,7 +3,12 @@ import type { ParsedKeypair } from "./scan/parseKeypair.ts";
 import { runScan } from "./scan/runScan.ts";
 import { ALL_CLUSTERS, type Cluster, type RpcClients } from "./rpc/clients.ts";
 import { fetchAccountSnapshots } from "./rpc/balances.ts";
-import { fetchBuffersByAuthority, fetchProgramsByAuthority } from "./rpc/programs.ts";
+import {
+  createProgramAddressResolver,
+  fetchBuffersByAuthority,
+  fetchProgramsByAuthority,
+} from "./rpc/programs.ts";
+import type { ProgramAddressResolver } from "./rpc/programs.ts";
 import { PROGRAM_OWNERS } from "./rpc/constants.ts";
 import { useAppStore } from "./state/store.ts";
 import type { LoadState } from "./state/types.ts";
@@ -51,6 +56,7 @@ export async function runPipeline(opts: {
   // user who disables mainnet must not have their address inventory sent to
   // a mainnet RPC anyway.
   const programsEnabled = opts.canQueryPrograms && opts.clustersEnabled.has("mainnet");
+  const resolveProgramAddress = createProgramAddressResolver(opts.clients.mainnet, opts.signal);
   // Name the actual blocker first: with mainnet disabled, no API key would
   // change anything — the Helius hint would send the user on a wrong errand.
   const programsSkipReason = opts.clustersEnabled.has("mainnet")
@@ -68,7 +74,7 @@ export async function runPipeline(opts: {
       ),
     );
     if (programsEnabled && !opts.signal.aborted) {
-      await fetchProgramsForBatch(opts.clients, batch, opts.signal);
+      await fetchProgramsForBatch(opts.clients, batch, resolveProgramAddress, opts.signal);
     }
   };
 
@@ -169,6 +175,7 @@ async function fetchClusterBalances(
 async function fetchProgramsForBatch(
   clients: RpcClients,
   addresses: readonly Address[],
+  resolveProgramAddress: ProgramAddressResolver,
   signal: AbortSignal,
 ): Promise<void> {
   const { actions } = useAppStore.getState();
@@ -197,14 +204,16 @@ async function fetchProgramsForBatch(
       if (!addr) {
         continue;
       }
-      await settleQuery(
-        () => fetchProgramsByAuthority(clients.mainnet, addr, signal),
-        (state) => actions.setPrograms(addr, state),
-      );
-      await settleQuery(
-        () => fetchBuffersByAuthority(clients.mainnet, addr, signal),
-        (state) => actions.setBuffers(addr, state),
-      );
+      await Promise.all([
+        settleQuery(
+          () => fetchProgramsByAuthority(clients.mainnet, addr, resolveProgramAddress, signal),
+          (state) => actions.setPrograms(addr, state),
+        ),
+        settleQuery(
+          () => fetchBuffersByAuthority(clients.mainnet, addr, signal),
+          (state) => actions.setBuffers(addr, state),
+        ),
+      ]);
     }
   };
   await Promise.all(Array.from({ length: PROGRAM_QUERY_CONCURRENCY }, () => next()));

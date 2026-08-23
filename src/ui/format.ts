@@ -29,6 +29,9 @@ export function formatSol(lamports: bigint): string {
   const scaled = (remainder * fractionalScale) / LAMPORTS_PER_SOL;
   const fractional = scaled.toString().padStart(4, "0").replace(/0+$/, "");
   if (fractional === "") {
+    if (whole === 0n && lamports > 0n) {
+      return "<0.0001";
+    }
     return `${whole}`;
   }
   return `${whole}.${fractional}`;

@@ -58,4 +58,43 @@ describe("cli process", () => {
     expect(stderr).toContain("unknown cluster: foo");
     expect(stderr).not.toContain("at parseClusters");
   }, 10_000);
+
+  test("rejects API keys on the command line without echoing the value", async () => {
+    const secret = "fake-secret-do-not-use";
+    const proc = Bun.spawn(["bun", "run", "src/cli.tsx", "--helius-key", secret], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const code = await proc.exited;
+    const stderr = await new Response(proc.stderr).text();
+
+    expect(code).toBe(1);
+    expect(stderr).toContain("helius-key");
+    expect(stderr).not.toContain(secret);
+  }, 10_000);
+
+  test("help directs authenticated endpoints to environment variables", async () => {
+    const proc = Bun.spawn(["bun", "run", "src/cli.tsx", "--help"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const code = await proc.exited;
+    const stdout = await new Response(proc.stdout).text();
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("HELIUS_API_KEY");
+    expect(stdout).toContain("SOLANA_MAINNET_RPC_URL");
+    expect(stdout).not.toContain("--helius-key");
+  }, 10_000);
+
+  test("invalid RPC environment fails before starting the TUI", async () => {
+    const proc = Bun.spawn(["bun", "run", "src/cli.tsx"], {
+      env: { ...process.env, SOLANA_MAINNET_RPC_URL: "not-a-url" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const code = await proc.exited;
+    const stderr = await new Response(proc.stderr).text();
+
+    expect(code).toBe(1);
+    expect(stderr).toContain("SOLANA_MAINNET_RPC_URL must be a valid HTTP(S) URL");
+    expect(stderr).not.toContain("at validateRpcUrl");
+  }, 10_000);
 });

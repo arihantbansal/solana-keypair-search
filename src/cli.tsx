@@ -27,10 +27,6 @@ function parseCliOptions(): CliOptions {
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
-      "helius-key": { type: "string" },
-      "mainnet-url": { type: "string" },
-      "devnet-url": { type: "string" },
-      "testnet-url": { type: "string" },
       networks: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -49,18 +45,16 @@ function parseCliOptions(): CliOptions {
       ? Array.from(new Set(positionals))
       : [join(homedir(), ".config", "solana"), process.cwd()];
 
-  const heliusKey = values["helius-key"] ?? process.env["HELIUS_API_KEY"];
-
   const clusters = parseClusters(values.networks);
 
   return {
     roots,
     explicitRoots: positionals.length > 0,
-    heliusKey,
+    heliusKey: process.env["HELIUS_API_KEY"],
     clusters,
-    mainnetUrl: values["mainnet-url"],
-    devnetUrl: values["devnet-url"],
-    testnetUrl: values["testnet-url"],
+    mainnetUrl: process.env["SOLANA_MAINNET_RPC_URL"],
+    devnetUrl: process.env["SOLANA_DEVNET_RPC_URL"],
+    testnetUrl: process.env["SOLANA_TESTNET_RPC_URL"],
   };
 }
 
@@ -74,16 +68,17 @@ ARGS:
   ROOT                   Directories to scan. Defaults to ~/.config/solana + cwd.
 
 OPTIONS:
-  --helius-key <KEY>     Helius API key (enables programs/buffers query).
-                         Can also be set via HELIUS_API_KEY env var.
   --networks <LIST>      Comma-separated list of networks to query.
                          Choices: mainnet, devnet, testnet. Default: all.
                          Program/buffer queries run on mainnet only and are
                          skipped when mainnet is not listed.
-  --mainnet-url <URL>    Override the mainnet RPC endpoint.
-  --devnet-url <URL>     Override the devnet RPC endpoint.
-  --testnet-url <URL>    Override the testnet RPC endpoint.
   -h, --help             Print this help.
+
+ENVIRONMENT:
+  HELIUS_API_KEY         Enable program and buffer queries.
+  SOLANA_MAINNET_RPC_URL Authenticated or default mainnet RPC endpoint.
+  SOLANA_DEVNET_RPC_URL  Authenticated or default devnet RPC endpoint.
+  SOLANA_TESTNET_RPC_URL Authenticated or default testnet RPC endpoint.
 
 KEYS:
   ↑ ↓                   move cursor
@@ -101,8 +96,15 @@ async function main(): Promise<void> {
   // async starts: an uncaught throw inside an async main becomes an
   // unhandled rejection, which prints a stack trace and exits with code 0.
   let options: CliOptions;
+  let resolvedEndpoints: ReturnType<typeof resolveEndpoints>;
   try {
     options = parseCliOptions();
+    resolvedEndpoints = resolveEndpoints({
+      heliusApiKey: options.heliusKey,
+      mainnetUrl: options.mainnetUrl,
+      devnetUrl: options.devnetUrl,
+      testnetUrl: options.testnetUrl,
+    });
   } catch (err) {
     process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
     process.exitCode = 1;
@@ -125,12 +127,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const { endpoints, canQueryPrograms } = resolveEndpoints({
-    heliusApiKey: options.heliusKey,
-    mainnetUrl: options.mainnetUrl,
-    devnetUrl: options.devnetUrl,
-    testnetUrl: options.testnetUrl,
-  });
+  const { endpoints, canQueryPrograms } = resolvedEndpoints;
   const clients = createClients(endpoints);
 
   // Program queries are mainnet-only (see runPipeline); the status bar must

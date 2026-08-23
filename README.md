@@ -44,31 +44,26 @@ bun run dev
 # Scan specific directories
 bun run dev ~/projects ~/backup
 
-# Enable program and buffer queries via Helius
-HELIUS_API_KEY=xxx bun run dev
-
 # Scan only mainnet
 bun run dev --networks mainnet
-
-# Use a custom mainnet RPC
-bun run dev --mainnet-url https://my-rpc.example.com
 ```
 
 Public mainnet rejects `getProgramAccounts` against the BPF loader, so the program
 and buffer columns are disabled unless you supply a permissive endpoint via
-`HELIUS_API_KEY` or `--mainnet-url`.
+`HELIUS_API_KEY` or `SOLANA_MAINNET_RPC_URL`.
 
 ## Options
 
 | Flag | Description |
 | --- | --- |
 | `ROOT...` | Directories to scan. Defaults to `~/.config/solana` plus the current directory; supplying any ROOT replaces the default entirely. |
-| `--helius-key <KEY>` | Helius API key. Also accepted via `HELIUS_API_KEY`. Enables program and buffer queries. |
 | `--networks <LIST>` | Comma-separated subset of `mainnet,devnet,testnet`. Defaults to all three. Program and buffer queries run against mainnet only and are skipped when mainnet is excluded. |
-| `--mainnet-url <URL>` | Override the mainnet RPC endpoint. |
-| `--devnet-url <URL>` | Override the devnet RPC endpoint. |
-| `--testnet-url <URL>` | Override the testnet RPC endpoint. |
 | `-h`, `--help` | Print usage and exit. |
+
+Copy `.env.example` to `.env` and set `HELIUS_API_KEY` for Helius authentication,
+or configure custom endpoints with `SOLANA_MAINNET_RPC_URL`,
+`SOLANA_DEVNET_RPC_URL`, and `SOLANA_TESTNET_RPC_URL`. Bun loads `.env`
+automatically, and `.env` is ignored by Git.
 
 ## Keybindings
 
@@ -95,8 +90,9 @@ emulators (iTerm2, Alacritty, Kitty, WezTerm, recent xterm).
 2. Surviving candidates are parsed in a 32-wide pool. Each parse validates the
    shape, derives the public key, and zeroes the secret buffer.
 3. Discovered addresses stream into a backpressured pipeline: balances are
-   fetched in batches of 50 via `getMultipleAccounts`, and program and buffer
-   queries are issued per address with bounded concurrency to avoid RPC bursts.
+   fetched in batches of 50 via `getMultipleAccounts`; program and buffer
+   queries use bounded concurrency, while one shared Program index avoids an
+   extra loader-wide RPC call for every deployment.
 4. The Zustand store models every cell as a pending, loaded, skipped, or error
    union. The UI subscribes to a memoized selector that recomputes only when
    the underlying row map, sort key, or sort direction changes.

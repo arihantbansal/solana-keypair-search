@@ -24,12 +24,12 @@ const DEFAULT_PUBLIC: RpcEndpoints = {
 
 /**
  * Resolve the set of endpoints to use, layering precedence:
- *   1. Explicit per-cluster overrides (CLI flags).
+ *   1. Explicit per-cluster environment overrides.
  *   2. Helius API key (sets mainnet to Helius, leaves devnet/testnet on public).
  *   3. Public RPCs.
  *
  * `canQueryPrograms` is true only when mainnet is on a permissive endpoint
- * (Helius or a custom URL the user supplied), since public mainnet rejects
+ * (Helius or a configured custom URL), since public mainnet rejects
  * `getProgramAccounts` on the BPF loader.
  */
 export function resolveEndpoints(opts: {
@@ -39,11 +39,22 @@ export function resolveEndpoints(opts: {
   testnetUrl?: string | undefined;
 }): ResolvedEndpoints {
   const helius = opts.heliusApiKey?.trim();
-  const heliusMainnet = helius ? `https://mainnet.helius-rpc.com/?api-key=${helius}` : null;
+  const heliusMainnet = helius
+    ? `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(helius)}`
+    : null;
 
-  const mainnet = opts.mainnetUrl?.trim() || heliusMainnet || DEFAULT_PUBLIC.mainnet;
-  const devnet = opts.devnetUrl?.trim() || DEFAULT_PUBLIC.devnet;
-  const testnet = opts.testnetUrl?.trim() || DEFAULT_PUBLIC.testnet;
+  const mainnet = validateRpcUrl(
+    opts.mainnetUrl?.trim() || heliusMainnet || DEFAULT_PUBLIC.mainnet,
+    "SOLANA_MAINNET_RPC_URL",
+  );
+  const devnet = validateRpcUrl(
+    opts.devnetUrl?.trim() || DEFAULT_PUBLIC.devnet,
+    "SOLANA_DEVNET_RPC_URL",
+  );
+  const testnet = validateRpcUrl(
+    opts.testnetUrl?.trim() || DEFAULT_PUBLIC.testnet,
+    "SOLANA_TESTNET_RPC_URL",
+  );
 
   const canQueryPrograms = Boolean(opts.mainnetUrl?.trim() || heliusMainnet);
 
@@ -51,6 +62,18 @@ export function resolveEndpoints(opts: {
     endpoints: { mainnet, devnet, testnet },
     canQueryPrograms,
   };
+}
+
+function validateRpcUrl(value: string, name: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("unsupported protocol");
+    }
+    return value;
+  } catch {
+    throw new Error(`${name} must be a valid HTTP(S) URL`);
+  }
 }
 
 export type SolanaRpc = ReturnType<typeof createSolanaRpc>;

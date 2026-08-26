@@ -17,12 +17,15 @@ afterEach(() => {
   setup = undefined;
 });
 
-async function renderStatusBar(rpc: {
-  readonly canQueryPrograms: boolean;
-  readonly clustersEnabled: ReadonlySet<Cluster>;
-}): Promise<string> {
+async function renderStatusBar(
+  rpc: {
+    readonly canQueryPrograms: boolean;
+    readonly clustersEnabled: ReadonlySet<Cluster>;
+  },
+  width = 120,
+): Promise<string> {
   useAppStore.setState({ rpc });
-  const s = await testRender(<StatusBar />, { width: 120, height: 3 });
+  const s = await testRender(<StatusBar width={width} />, { width, height: 3 });
   disableActWarnings();
   setup = s;
   await s.renderOnce();
@@ -52,6 +55,18 @@ describe("StatusBar rpc status", () => {
       clustersEnabled: new Set<Cluster>(["devnet"]),
     });
     expect(frame).toContain("mainnet not selected");
+    expect(frame).not.toContain("HELIUS_API_KEY");
+  });
+
+  test("uses a concise scan status at the minimum width", async () => {
+    const frame = await renderStatusBar(
+      {
+        canQueryPrograms: false,
+        clustersEnabled: new Set<Cluster>(["mainnet"]),
+      },
+      40,
+    );
+    expect(frame).toContain("scan 0 files · 0 keys");
     expect(frame).not.toContain("HELIUS_API_KEY");
   });
 });

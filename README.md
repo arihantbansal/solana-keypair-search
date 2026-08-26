@@ -71,7 +71,10 @@ automatically, and `.env` is ignored by Git.
 | --- | --- |
 | `Up` / `Down` | Move cursor |
 | `Space` | Toggle row selection |
-| `Enter` | Copy selected addresses to the clipboard (OSC 52) |
+| `Enter` | Copy selected addresses, or the cursor address when none are selected |
+| `f` | Copy every file path for the current row |
+| `p` | Copy resolved program IDs for the current row |
+| `b` | Copy buffer addresses for the current row |
 | `Esc` | Clear selection |
 | `Tab` | Switch focus between list and detail panes |
 | `1`-`6` | Sort by address, mainnet, devnet, testnet, programs, buffers |
@@ -90,9 +93,9 @@ emulators (iTerm2, Alacritty, Kitty, WezTerm, recent xterm).
 2. Surviving candidates are parsed in a 32-wide pool. Each parse validates the
    shape, derives the public key, and zeroes the secret buffer.
 3. Discovered addresses stream into a backpressured pipeline: balances are
-   fetched in batches of 50 via `getMultipleAccounts`; program and buffer
-   queries use bounded concurrency, while one shared Program index avoids an
-   extra loader-wide RPC call for every deployment.
+   fetched in batches of 50 via `getMultipleAccounts`; loader-account queries
+   share a paced queue with bounded retries, and program IDs are resolved with
+   targeted queries instead of downloading a global program index.
 4. The Zustand store models every cell as a pending, loaded, skipped, or error
    union. The UI subscribes to a memoized selector that recomputes only when
    the underlying row map, sort key, or sort direction changes.

@@ -1,20 +1,40 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createSolanaRpc, getAddressEncoder, getBase64Decoder, lamports } from "@solana/kit";
+import {
+  createSolanaRpc,
+  lamports,
+  SolanaError,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
+} from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { A, B, C } from "../testkit.ts";
 import { BPF_LOADER_UPGRADEABLE } from "./constants.ts";
 import {
   createProgramAddressResolver,
+  createProgramRequestScheduler,
   fetchBuffersByAuthority,
   fetchProgramsByAuthority,
 } from "./programs.ts";
+import type { ProgramRequestScheduler } from "./programs.ts";
 
 const RPC_URL = "http://programs.test";
+const immediate: ProgramRequestScheduler = (request) => request();
 
 interface RpcRequest {
   readonly id: unknown;
   readonly method: string;
   readonly params: unknown;
+}
+
+interface MockProgramAccount {
+  readonly pubkey: Address;
+  readonly account: {
+    readonly data: readonly [string, "base64"];
+    readonly executable: boolean;
+    readonly lamports: number;
+    readonly owner: Address;
+    readonly rentEpoch: number;
+    readonly space: number;
+  };
 }
 
 function parseRequest(body: BodyInit | null | undefined): RpcRequest {
@@ -32,7 +52,7 @@ function parseRequest(body: BodyInit | null | undefined): RpcRequest {
   };
 }
 
-function account(pubkey: Address, data: string, value: number, space: number): unknown {
+function account(pubkey: Address, data: string, value: number, space: number): MockProgramAccount {
   return {
     pubkey,
     account: {
@@ -47,7 +67,7 @@ function account(pubkey: Address, data: string, value: number, space: number): u
 }
 
 const requests: RpcRequest[] = [];
-const results: unknown[] = [];
+const results: MockProgramAccount[][] = [];
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
@@ -86,6 +106,7 @@ describe("loader account queries", () => {
       rpc,
       A,
       async (programDataAddress) => (programDataAddress === C ? B : null),
+      immediate,
       new AbortController().signal,
     );
 
@@ -116,6 +137,7 @@ describe("loader account queries", () => {
     const records = await fetchBuffersByAuthority(
       createSolanaRpc(RPC_URL),
       A,
+      immediate,
       new AbortController().signal,
     );
 
@@ -134,24 +156,68 @@ describe("loader account queries", () => {
     ]);
   });
 
-  test("program resolver builds one shared Program index", async () => {
-    const encodedProgramData = getBase64Decoder().decode(getAddressEncoder().encode(C));
-    results.push([account(B, encodedProgramData, 1, 36)]);
+  test("program resolver performs one cached, targeted lookup", async () => {
+    results.push([account(B, "", 1, 36)]);
     const resolver = createProgramAddressResolver(
       createSolanaRpc(RPC_URL),
+      immediate,
       new AbortController().signal,
     );
 
-    expect(await Promise.all([resolver(C), resolver(A), resolver(C)])).toEqual([B, null, B]);
+    expect(await Promise.all([resolver(C), resolver(C), resolver(C)])).toEqual([B, B, B]);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.params).toEqual([
       BPF_LOADER_UPGRADEABLE,
       {
         commitment: "confirmed",
-        dataSlice: { length: 32, offset: 4 },
+        dataSlice: { length: 0, offset: 0 },
         encoding: "base64",
-        filters: [{ dataSize: 36 }, { memcmp: { bytes: "3xyZh", encoding: "base58", offset: 0 } }],
+        filters: [
+          { dataSize: 36 },
+          { memcmp: { bytes: "3xyZh", encoding: "base58", offset: 0 } },
+          { memcmp: { bytes: C, encoding: "base58", offset: 4 } },
+        ],
       },
     ]);
+  });
+
+  test("request scheduler retries transient failures without an unbounded loop", async () => {
+    let attempts = 0;
+    const scheduler = createProgramRequestScheduler(new AbortController().signal, {
+      intervalMs: 0,
+      retryDelaysMs: [0, 0],
+    });
+
+    const result = await scheduler(async () => {
+      attempts += 1;
+      if (attempts < 3) {
+        throw new TypeError("fetch failed");
+      }
+      return "ok";
+    });
+
+    expect(result).toBe("ok");
+    expect(attempts).toBe(3);
+  });
+
+  test("request scheduler retries HTTP rate limits", async () => {
+    let attempts = 0;
+    const scheduler = createProgramRequestScheduler(new AbortController().signal, {
+      intervalMs: 0,
+      retryDelaysMs: [0],
+    });
+
+    await scheduler(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
+          headers: new Headers(),
+          message: "Too Many Requests",
+          statusCode: 429,
+        });
+      }
+    });
+
+    expect(attempts).toBe(2);
   });
 });

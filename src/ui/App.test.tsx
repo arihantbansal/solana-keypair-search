@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
+import { lamports } from "@solana/kit";
 import { useAppStore } from "../state/store.ts";
-import { A, B, disableActWarnings, resetStore } from "../testkit.ts";
+import { A, B, disableActWarnings, numberedAddress, resetStore } from "../testkit.ts";
 import { App } from "./App.tsx";
 
 // The renderer under test. Quit tests destroy it through App's own handler,
@@ -74,6 +75,58 @@ describe("App", () => {
     expect(copied).toEqual([B]);
   });
 
+  test("enter copies the cursor address when no rows are selected", async () => {
+    useAppStore.getState().actions.addOrMergeKeypair(A, "/a.json");
+    const copied: string[] = [];
+    const s = await renderApp(noop);
+    s.renderer.copyToClipboardOSC52 = (text: string): boolean => {
+      copied.push(text);
+      return true;
+    };
+
+    s.mockInput.pressEnter();
+    await s.waitFor(() => copied.length === 1);
+
+    expect(copied).toEqual([A]);
+    await s.waitForFrame((frame) => frame.includes("copied 1 wallet address"));
+  });
+
+  test("copies every actionable detail value with direct shortcuts", async () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/wallets/a.json");
+    actions.addOrMergeKeypair(A, "/backup/a.json");
+    actions.setPrograms(A, {
+      status: "loaded",
+      value: [
+        {
+          programAddress: B,
+          programDataAddress: numberedAddress(2),
+          lamports: lamports(1n),
+        },
+      ],
+    });
+    actions.setBuffers(A, {
+      status: "loaded",
+      value: [{ bufferAddress: numberedAddress(3), lamports: lamports(1n) }],
+    });
+
+    const copied: string[] = [];
+    const s = await renderApp(noop);
+    s.renderer.copyToClipboardOSC52 = (text: string): boolean => {
+      copied.push(text);
+      return true;
+    };
+
+    s.mockInput.pressKey("f");
+    await s.waitFor(() => copied.length === 1);
+    s.mockInput.pressKey("p");
+    await s.waitFor(() => copied.length === 2);
+    s.mockInput.pressKey("b");
+    await s.waitFor(() => copied.length === 3);
+
+    expect(copied).toEqual(["/wallets/a.json\n/backup/a.json", B, numberedAddress(3)]);
+  });
+
   test("shows a clear minimum-size state in a narrow terminal", async () => {
     const s = await renderApp(noop, 30, 10);
     const frame = s.captureCharFrame();
@@ -98,7 +151,17 @@ describe("App", () => {
     const s = await renderApp(noop, 40, 8);
     const frame = s.captureCharFrame();
     expect(frame).toContain("keypairs");
+    expect(frame).toContain("enter copy");
+    expect(frame).not.toContain("prog");
     expect(frame).not.toContain("terminal too small");
+  });
+
+  test("uses a final empty state after scanning completes", async () => {
+    useAppStore.getState().actions.setScanProgress({ filesSeen: 8, keypairsFound: 0, done: true });
+    const s = await renderApp(noop, 80, 24);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("no keypairs found");
+    expect(frame).not.toContain("searching for keypairs");
   });
 });
 
@@ -114,14 +177,14 @@ describe("responsive layout", () => {
     const s = await renderApp(noop, 80, 24);
     const frame = s.captureCharFrame();
     expect(frame).toContain("keypairs");
-    expect(frame).not.toContain("detail");
+    expect(frame).not.toContain("┌─ detail");
   });
 
   test("tab swaps the visible pane in single-pane mode", async () => {
     const s = await renderApp(noop, 80, 24);
     s.mockInput.pressTab();
-    const frame = await s.waitForFrame((f) => f.includes("detail"));
-    expect(frame).not.toContain("keypairs");
+    const frame = await s.waitForFrame((f) => f.includes("┌─ detail"));
+    expect(frame).not.toContain("┌─ keypairs");
   });
 
   test("drops devnet and testnet columns below the compact width", async () => {
@@ -137,7 +200,7 @@ describe("responsive layout", () => {
     expect(s.captureCharFrame()).toContain("detail");
 
     s.resize(80, 24);
-    await s.waitForFrame((f) => !f.includes("detail") && f.includes("keypairs"));
+    await s.waitForFrame((f) => !f.includes("┌─ detail") && f.includes("┌─ keypairs"));
 
     s.resize(120, 24);
     await s.waitForFrame((f) => f.includes("detail"));

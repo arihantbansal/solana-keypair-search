@@ -4,7 +4,7 @@ import type { TestRendererSetup } from "@opentui/core/testing";
 import { lamports } from "@solana/kit";
 import type { ProgramRecord } from "../rpc/programs.ts";
 import { useAppStore } from "../state/store.ts";
-import { A, disableActWarnings, numberedAddress, resetStore } from "../testkit.ts";
+import { A, B, disableActWarnings, numberedAddress, resetStore } from "../testkit.ts";
 import { DetailPanel } from "./DetailPanel.tsx";
 
 function program(index: number, value: bigint): ProgramRecord {
@@ -33,12 +33,12 @@ afterEach(() => {
 
 // The wrapper mirrors App's layout: a full-height row so the panel's height
 // is viewport-constrained and the scrollbox actually has something to clip.
-async function renderDetail(height = 20): Promise<TestRendererSetup> {
+async function renderDetail(height = 30, width = 42): Promise<TestRendererSetup> {
   const s = await testRender(
     <box flexDirection="row" width="100%" height="100%">
-      <DetailPanel />
+      <DetailPanel fill={width > 42} />
     </box>,
-    { width: 42, height },
+    { width, height },
   );
   disableActWarnings();
   setup = s;
@@ -99,6 +99,32 @@ describe("DetailPanel reclaimable line", () => {
 
     const s = await renderDetail();
     expect(s.captureCharFrame()).toContain("unresolved");
+  });
+
+  test("shows every file path and full actionable address", async () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/backups/a.json");
+    actions.setPrograms(A, {
+      status: "loaded",
+      value: [
+        {
+          programAddress: B,
+          programDataAddress: numberedAddress(2),
+          lamports: lamports(1_000_000_000n),
+        },
+      ],
+    });
+    actions.setBuffers(A, {
+      status: "loaded",
+      value: [{ bufferAddress: numberedAddress(4), lamports: lamports(1n) }],
+    });
+
+    const s = await renderDetail(30, 80);
+    const frame = s.captureCharFrame();
+    expect(frame).toContain("/wallets/a.json");
+    expect(frame).toContain("/backups/a.json");
+    expect(frame).toContain(B);
+    expect(frame).toContain(numberedAddress(4));
   });
 });
 

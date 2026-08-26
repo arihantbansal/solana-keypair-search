@@ -1,4 +1,9 @@
-import { getAddressDecoder, getBase58Decoder, getBase64Encoder, getU32Encoder } from "@solana/kit";
+import {
+  getBase58Decoder,
+  getU32Encoder,
+  isSolanaError,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
+} from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
 import type { SolanaRpc } from "./clients.ts";
 import { asBase58EncodedBytes } from "./brand.ts";
@@ -35,9 +40,12 @@ export interface BufferRecord {
  * the ProgramData PDA where the bytecode actually lives.
  */
 const PROGRAM_ACCOUNT_SIZE = 36n;
+const PROGRAM_DATA_ADDRESS_OFFSET = 4n;
 const PROGRAM_DISCRIMINATOR = loaderStateDiscriminator(2);
 const PROGRAM_DATA_DISCRIMINATOR = loaderStateDiscriminator(3);
 const BUFFER_DISCRIMINATOR = loaderStateDiscriminator(1);
+const DEFAULT_REQUEST_INTERVAL_MS = 250;
+const DEFAULT_RETRY_DELAYS_MS = [500, 1_000] as const;
 
 function loaderStateDiscriminator(value: number) {
   const bytes = getU32Encoder().encode(value);
@@ -47,47 +55,97 @@ function loaderStateDiscriminator(value: number) {
 /** Resolve a ProgramData account to its user-facing Program ID. */
 export type ProgramAddressResolver = (programDataAddress: Address) => Promise<Address | null>;
 
-/** Build a lazy, once-per-scan index from ProgramData addresses to Program IDs. */
-export function createProgramAddressResolver(
-  rpc: SolanaRpc,
+/** Schedule loader RPC requests at a rate-limited pace with bounded retries. */
+export type ProgramRequestScheduler = <T>(request: () => Promise<T>) => Promise<T>;
+
+/** Create the shared scheduler used by every loader-account query in a scan. */
+export function createProgramRequestScheduler(
   signal: AbortSignal,
-): ProgramAddressResolver {
-  let indexPromise: Promise<ReadonlyMap<Address, Address>> | null = null;
-  return async (programDataAddress) => {
-    indexPromise ??= fetchProgramIndex(rpc, signal);
-    return (await indexPromise).get(programDataAddress) ?? null;
+  options: {
+    readonly intervalMs?: number;
+    readonly retryDelaysMs?: readonly number[];
+  } = {},
+): ProgramRequestScheduler {
+  const intervalMs = options.intervalMs ?? DEFAULT_REQUEST_INTERVAL_MS;
+  const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  let nextStartAt = 0;
+  let queue = Promise.resolve();
+
+  const scheduleAttempt = <T>(request: () => Promise<T>): Promise<T> => {
+    const ready = queue.then(async () => {
+      await abortableDelay(Math.max(0, nextStartAt - Date.now()), signal);
+      nextStartAt = Date.now() + intervalMs;
+    });
+    queue = ready.catch(() => undefined);
+    return ready.then(request);
+  };
+
+  return async <T>(request: () => Promise<T>): Promise<T> => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await scheduleAttempt(request);
+      } catch (err) {
+        const retryDelay = retryDelaysMs[attempt];
+        if (signal.aborted || retryDelay === undefined || !isTransientRpcError(err)) {
+          throw err;
+        }
+        await abortableDelay(retryDelay, signal);
+      }
+    }
   };
 }
 
-async function fetchProgramIndex(
+/** Build a memoized resolver for only the ProgramData accounts we discover. */
+export function createProgramAddressResolver(
   rpc: SolanaRpc,
+  schedule: ProgramRequestScheduler,
   signal: AbortSignal,
-): Promise<ReadonlyMap<Address, Address>> {
-  const accounts = await rpc
-    .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
-      encoding: "base64",
-      commitment: "confirmed",
-      dataSlice: { offset: 4, length: 32 },
-      filters: [
-        { dataSize: PROGRAM_ACCOUNT_SIZE },
-        {
-          memcmp: {
-            offset: 0n,
-            bytes: PROGRAM_DISCRIMINATOR,
-            encoding: "base58",
-          },
-        },
-      ],
-    })
-    .send({ abortSignal: signal });
+): ProgramAddressResolver {
+  const cache = new Map<Address, Promise<Address | null>>();
+  return (programDataAddress) => {
+    const existing = cache.get(programDataAddress);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const result = fetchProgramAddress(rpc, programDataAddress, schedule, signal);
+    cache.set(programDataAddress, result);
+    return result;
+  };
+}
 
-  const index = new Map<Address, Address>();
-  for (const entry of accounts) {
-    const bytes = getBase64Encoder().encode(entry.account.data[0]);
-    const programDataAddress = getAddressDecoder().decode(bytes);
-    index.set(programDataAddress, entry.pubkey);
-  }
-  return index;
+async function fetchProgramAddress(
+  rpc: SolanaRpc,
+  programDataAddress: Address,
+  schedule: ProgramRequestScheduler,
+  signal: AbortSignal,
+): Promise<Address | null> {
+  const accounts = await schedule(() =>
+    rpc
+      .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
+        encoding: "base64",
+        commitment: "confirmed",
+        dataSlice: { offset: 0, length: 0 },
+        filters: [
+          { dataSize: PROGRAM_ACCOUNT_SIZE },
+          {
+            memcmp: {
+              offset: 0n,
+              bytes: PROGRAM_DISCRIMINATOR,
+              encoding: "base58",
+            },
+          },
+          {
+            memcmp: {
+              offset: PROGRAM_DATA_ADDRESS_OFFSET,
+              bytes: asBase58EncodedBytes(programDataAddress),
+              encoding: "base58",
+            },
+          },
+        ],
+      })
+      .send({ abortSignal: signal }),
+  );
+  return accounts[0]?.pubkey ?? null;
 }
 
 /**
@@ -106,32 +164,35 @@ export async function fetchProgramsByAuthority(
   rpc: SolanaRpc,
   authority: Address,
   resolveProgramAddress: ProgramAddressResolver,
+  schedule: ProgramRequestScheduler,
   signal: AbortSignal,
 ): Promise<ProgramRecord[]> {
   // Step 1: find ProgramData accounts authored by this wallet.
-  const programDataAccounts = await rpc
-    .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
-      encoding: "base64",
-      commitment: "confirmed",
-      dataSlice: { offset: 0, length: 0 },
-      filters: [
-        {
-          memcmp: {
-            offset: 0n,
-            bytes: PROGRAM_DATA_DISCRIMINATOR,
-            encoding: "base58",
+  const programDataAccounts = await schedule(() =>
+    rpc
+      .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
+        encoding: "base64",
+        commitment: "confirmed",
+        dataSlice: { offset: 0, length: 0 },
+        filters: [
+          {
+            memcmp: {
+              offset: 0n,
+              bytes: PROGRAM_DATA_DISCRIMINATOR,
+              encoding: "base58",
+            },
           },
-        },
-        {
-          memcmp: {
-            offset: PROGRAM_DATA_AUTHORITY_OFFSET,
-            bytes: asBase58EncodedBytes(authority),
-            encoding: "base58",
+          {
+            memcmp: {
+              offset: PROGRAM_DATA_AUTHORITY_OFFSET,
+              bytes: asBase58EncodedBytes(authority),
+              encoding: "base58",
+            },
           },
-        },
-      ],
-    })
-    .send({ abortSignal: signal });
+        ],
+      })
+      .send({ abortSignal: signal }),
+  );
 
   return Promise.all(
     programDataAccounts.map(async (entry) => {
@@ -156,34 +217,67 @@ export async function fetchProgramsByAuthority(
 export async function fetchBuffersByAuthority(
   rpc: SolanaRpc,
   authority: Address,
+  schedule: ProgramRequestScheduler,
   signal: AbortSignal,
 ): Promise<BufferRecord[]> {
-  const response = await rpc
-    .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
-      encoding: "base64",
-      commitment: "confirmed",
-      dataSlice: { offset: 0, length: 0 },
-      filters: [
-        {
-          memcmp: {
-            offset: 0n,
-            bytes: BUFFER_DISCRIMINATOR,
-            encoding: "base58",
+  const response = await schedule(() =>
+    rpc
+      .getProgramAccounts(BPF_LOADER_UPGRADEABLE, {
+        encoding: "base64",
+        commitment: "confirmed",
+        dataSlice: { offset: 0, length: 0 },
+        filters: [
+          {
+            memcmp: {
+              offset: 0n,
+              bytes: BUFFER_DISCRIMINATOR,
+              encoding: "base58",
+            },
           },
-        },
-        {
-          memcmp: {
-            offset: BUFFER_AUTHORITY_OFFSET,
-            bytes: asBase58EncodedBytes(authority),
-            encoding: "base58",
+          {
+            memcmp: {
+              offset: BUFFER_AUTHORITY_OFFSET,
+              bytes: asBase58EncodedBytes(authority),
+              encoding: "base58",
+            },
           },
-        },
-      ],
-    })
-    .send({ abortSignal: signal });
+        ],
+      })
+      .send({ abortSignal: signal }),
+  );
 
   return response.map((entry) => ({
     bufferAddress: entry.pubkey,
     lamports: entry.account.lamports,
   }));
+}
+
+function isTransientRpcError(cause: unknown): boolean {
+  if (cause instanceof TypeError) {
+    return true;
+  }
+  if (!isSolanaError(cause, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR)) {
+    return false;
+  }
+  return cause.context.statusCode === 429 || cause.context.statusCode >= 500;
+}
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason);
+  }
+  if (ms === 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }

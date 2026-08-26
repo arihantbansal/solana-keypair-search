@@ -83,7 +83,8 @@ ENVIRONMENT:
 KEYS:
   ↑ ↓                   move cursor
   space                 toggle selection
-  enter                 copy selected addresses to clipboard (OSC 52)
+  enter                 copy selected addresses, or the cursor address
+  f / p / b             copy current row's files / programs / buffers
   esc                   clear selection
   tab                   switch focus between list and detail
   1-6                   sort by column (address/mainnet/devnet/testnet/programs/buffers)

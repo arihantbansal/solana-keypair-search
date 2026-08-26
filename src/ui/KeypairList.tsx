@@ -25,9 +25,12 @@ import {
  */
 export function KeypairList({
   compact = false,
+  narrow = false,
 }: {
   /** Drop the devnet/testnet columns — narrow terminals keep the money columns. */
   readonly compact?: boolean;
+  /** Keep only essential columns at the 40-column minimum. */
+  readonly narrow?: boolean;
 }): React.ReactNode {
   const rows = useAppStore(selectVisibleRows);
   const cursorAddress = useAppStore((s) => s.cursorAddress);
@@ -35,6 +38,7 @@ export function KeypairList({
   const focusRegion = useAppStore((s) => s.focusRegion);
   const sortKey = useAppStore((s) => s.sortKey);
   const sortDescending = useAppStore((s) => s.sortDescending);
+  const scanDone = useAppStore((s) => s.scan.done);
 
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   useEffect(() => {
@@ -61,21 +65,19 @@ export function KeypairList({
       paddingRight={1}
     >
       <box flexDirection="row" height={1}>
-        <text fg="#888888">{padCell("  addr      ", 13)}</text>
-        <text fg="#888888">{padCell(headerLabel("mainnet", "mainnet"), 11)}</text>
-        {compact ? null : <text fg="#888888">{padCell(headerLabel("devnet", "devnet"), 10)}</text>}
-        {compact ? null : (
-          <text fg="#888888">{padCell(headerLabel("testnet", "testnet"), 10)}</text>
-        )}
-        <text fg="#888888">{padCell(headerLabel("programs", "prog"), 6)}</text>
-        <text fg="#888888">{padCell(headerLabel("buffers", "rent"), 8)}</text>
+        <text>{padCell(headerLabel("address", "  addr"), 17)}</text>
+        <text>{padCell(headerLabel("mainnet", "mainnet"), 11)}</text>
+        {compact ? null : <text>{padCell(headerLabel("devnet", "devnet"), 10)}</text>}
+        {compact ? null : <text>{padCell(headerLabel("testnet", "testnet"), 10)}</text>}
+        {narrow ? null : <text>{padCell(headerLabel("programs", "prog"), 6)}</text>}
+        <text>{padCell(headerLabel("buffers", "rent"), 8)}</text>
       </box>
       <box height={1}>
-        <text fg="#444444">{"─".repeat(compact ? 40 : 60)}</text>
+        <text>{"─".repeat(narrow ? 36 : compact ? 42 : 62)}</text>
       </box>
       {rows.length === 0 ? (
         <box paddingTop={1}>
-          <text fg="#666666">no keypairs found yet…</text>
+          <text>{scanDone ? "no keypairs found" : "searching for keypairs…"}</text>
         </box>
       ) : (
         <scrollbox ref={scrollRef} flexGrow={1}>
@@ -86,6 +88,7 @@ export function KeypairList({
               isCursor={row.address === cursorAddress && focusRegion === "list"}
               isSelected={selection.has(row.address)}
               compact={compact}
+              narrow={narrow}
             />
           ))}
         </scrollbox>
@@ -99,6 +102,7 @@ interface RowProps {
   readonly isCursor: boolean;
   readonly isSelected: boolean;
   readonly compact: boolean;
+  readonly narrow: boolean;
 }
 
 /**
@@ -113,24 +117,31 @@ const Row = React.memo(function Row({
   isCursor,
   isSelected,
   compact,
+  narrow,
 }: RowProps): React.ReactNode {
   const checkbox = isSelected ? "[x]" : "[ ]";
   const cursorMarker = isCursor ? "▸" : " ";
   const reclaimText = formatReclaimableCell(reclaimableTotal(row));
-  const fg = isCursor ? "#ffffff" : "#cccccc";
-  const cursorBgProps = isCursor ? { backgroundColor: "#22334d" } : {};
+  const cursorBoxProps = isCursor ? { backgroundColor: "#22334d" } : undefined;
+  const cursorTextProps = isCursor ? { fg: "#ffffff" } : undefined;
 
   // The id is what `scrollChildIntoView(cursorAddress)` looks up.
   return (
-    <box id={row.address} flexDirection="row" height={1} {...cursorBgProps}>
-      <text fg={fg}>{cursorMarker} </text>
-      <text fg={fg}>{checkbox} </text>
-      <text fg={fg}>{padCell(shortAddress(row.address), 11)}</text>
-      <text fg={fg}>{padCell(formatBalanceCell(row.balances.mainnet), 11)}</text>
-      {compact ? null : <text fg={fg}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>}
-      {compact ? null : <text fg={fg}>{padCell(formatBalanceCell(row.balances.testnet), 10)}</text>}
-      <text fg={fg}>{padCell(formatCountCell(row.programs), 6)}</text>
-      <text fg={fg}>{padCell(reclaimText, 8)}</text>
+    <box id={row.address} flexDirection="row" height={1} {...cursorBoxProps}>
+      <text {...cursorTextProps}>{cursorMarker} </text>
+      <text {...cursorTextProps}>{checkbox} </text>
+      <text {...cursorTextProps}>{padCell(shortAddress(row.address), 11)}</text>
+      <text {...cursorTextProps}>{padCell(formatBalanceCell(row.balances.mainnet), 11)}</text>
+      {compact ? null : (
+        <text {...cursorTextProps}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>
+      )}
+      {compact ? null : (
+        <text {...cursorTextProps}>{padCell(formatBalanceCell(row.balances.testnet), 10)}</text>
+      )}
+      {narrow ? null : (
+        <text {...cursorTextProps}>{padCell(formatCountCell(row.programs), 6)}</text>
+      )}
+      <text {...cursorTextProps}>{padCell(reclaimText, 8)}</text>
     </box>
   );
 });

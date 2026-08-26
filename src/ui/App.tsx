@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useAppStore } from "../state/store.ts";
 import { StatusBar } from "./StatusBar.tsx";
@@ -7,21 +7,23 @@ import { KeypairList } from "./KeypairList.tsx";
 import { DetailPanel } from "./DetailPanel.tsx";
 import type { SortKey } from "../state/types.ts";
 
-const SORT_KEYS_BY_DIGIT: Record<string, SortKey> = {
-  "1": "address",
-  "2": "mainnet",
-  "3": "devnet",
-  "4": "testnet",
-  "5": "programs",
-  "6": "buffers",
-};
-
 /** At or above this width, list and detail render side by side. */
 const SPLIT_MIN_WIDTH = 108;
 /** Below this width the list drops its devnet/testnet columns. */
 const COMPACT_COLUMNS_WIDTH = 64;
+/** Below this width the list keeps only address, mainnet, and reclaimable rent. */
+const NARROW_COLUMNS_WIDTH = 48;
 const MIN_TERMINAL_WIDTH = 40;
 const MIN_TERMINAL_HEIGHT = 8;
+const COPY_NOTICE_MS = 1_500;
+const SORT_KEYS = [
+  "address",
+  "mainnet",
+  "devnet",
+  "testnet",
+  "programs",
+  "buffers",
+] as const satisfies readonly SortKey[];
 
 /**
  * Root component. Owns the keyboard handler and the split-pane layout.
@@ -37,14 +39,9 @@ const MIN_TERMINAL_HEIGHT = 8;
  * constructed with `exitOnCtrlC: false` precisely so ctrl-c arrives here
  * as a keypress and shares this path instead of bypassing cancellation.
  *
- * Enter copies the current selection to the system clipboard via OSC 52.
- * This is the tool's primary "extraction" path — without it the user can
- * see addresses but can't get them out of the TUI.
- *
  * Layout is responsive: at ≥108 columns list and detail sit side by side;
  * below that only the focused pane renders and tab swaps between them;
- * below 64 the list drops its devnet/testnet columns to stay readable. Below
- * the minimum usable dimensions, a resize prompt replaces clipped controls.
+ * narrow layouts progressively remove secondary columns and shorten chrome.
  */
 export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNode {
   const renderer = useRenderer();
@@ -52,6 +49,24 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
   const actions = useAppStore((s) => s.actions);
   const { width, height } = useTerminalDimensions();
   const split = width >= SPLIT_MIN_WIDTH;
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (copyNotice === null) {
+      return;
+    }
+    const timer = setTimeout(() => setCopyNotice(null), COPY_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [copyNotice]);
+
+  const copy = (values: readonly string[], label: string): void => {
+    if (values.length === 0) {
+      setCopyNotice(`nothing to copy: ${label}`);
+      return;
+    }
+    const copied = renderer.copyToClipboardOSC52(values.join("\n"));
+    setCopyNotice(copied ? `copied ${label}` : "clipboard unavailable");
+  };
 
   useKeyboard((key) => {
     if (key.name === "q" || (key.ctrl && key.name === "c")) {
@@ -63,14 +78,30 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
       return;
     }
     if (key.name === "return" || key.name === "enter") {
-      // Copy the selected addresses (one per line) to the system clipboard
-      // via OSC 52. Works over SSH and in most modern terminal emulators.
-      // No-op if nothing is selected — Enter on an empty selection is silent
-      // rather than copying the cursor row, to keep the binding's contract
-      // unambiguous.
-      const { selection } = useAppStore.getState();
-      if (selection.size > 0) {
-        renderer.copyToClipboardOSC52([...selection].join("\n"));
+      const { selection, cursorAddress } = useAppStore.getState();
+      const addresses = selection.size > 0 ? [...selection] : cursorAddress ? [cursorAddress] : [];
+      copy(addresses, `${addresses.length} wallet address${addresses.length === 1 ? "" : "es"}`);
+      return;
+    }
+    if (key.name === "f" || key.name === "p" || key.name === "b") {
+      const { cursorAddress, rows } = useAppStore.getState();
+      const row = cursorAddress === null ? undefined : rows.get(cursorAddress);
+      if (key.name === "f") {
+        copy(row?.paths ?? [], "file paths");
+      } else if (key.name === "p") {
+        const programs =
+          row?.programs.status === "loaded"
+            ? row.programs.value.flatMap((program) =>
+                program.programAddress === null ? [] : [program.programAddress],
+              )
+            : [];
+        copy(programs, "program IDs");
+      } else {
+        const buffers =
+          row?.buffers.status === "loaded"
+            ? row.buffers.value.map((buffer) => buffer.bufferAddress)
+            : [];
+        copy(buffers, "buffer addresses");
       }
       return;
     }
@@ -96,8 +127,8 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
       }
       return;
     }
-    const sortKey = SORT_KEYS_BY_DIGIT[key.name];
-    if (sortKey) {
+    const sortKey = SORT_KEYS[Number(key.name) - 1];
+    if (sortKey !== undefined) {
       actions.setSort(sortKey);
       return;
     }
@@ -112,23 +143,26 @@ export function App({ onQuit }: { readonly onQuit: () => void }): React.ReactNod
         alignItems="center"
         justifyContent="center"
       >
-        <text fg="#ffffff">terminal too small</text>
-        <text fg="#888888">resize to 40x8 or larger</text>
-        <text fg="#666666">q quit</text>
+        <text>terminal too small</text>
+        <text>resize to 40x8 or larger</text>
+        <text>q quit</text>
       </box>
     );
   }
 
   return (
     <box flexDirection="column" width="100%" height="100%">
-      <StatusBar />
+      <StatusBar width={width} />
       <box flexDirection="row" flexGrow={1}>
         {split || focusRegion === "list" ? (
-          <KeypairList compact={width < COMPACT_COLUMNS_WIDTH} />
+          <KeypairList
+            compact={width < COMPACT_COLUMNS_WIDTH}
+            narrow={width < NARROW_COLUMNS_WIDTH}
+          />
         ) : null}
         {split || focusRegion === "detail" ? <DetailPanel fill={!split} /> : null}
       </box>
-      <HelpBar />
+      <HelpBar width={width} notice={copyNotice} />
     </box>
   );
 }

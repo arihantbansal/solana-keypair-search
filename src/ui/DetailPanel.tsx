@@ -2,7 +2,7 @@ import React from "react";
 import type { Lamports } from "@solana/kit";
 import { useAppStore, selectCursorRow, reclaimableTotal } from "../state/store.ts";
 import type { LoadState, ReclaimableTotal, RowState } from "../state/types.ts";
-import { formatBalanceCell, formatSol, shortAddress } from "./format.ts";
+import { formatBalanceCell, formatSol } from "./format.ts";
 
 /**
  * Detail panel for the row currently under the cursor. Subscribes to the
@@ -23,13 +23,11 @@ export function DetailPanel({
 }): React.ReactNode {
   const row = useAppStore(selectCursorRow);
   const focusRegion = useAppStore((s) => s.focusRegion);
-  const fillProps = fill ? { flexGrow: 1 } : {};
 
   return (
     <box
       flexDirection="column"
-      width={42}
-      {...fillProps}
+      width={fill ? "100%" : 42}
       border
       borderColor={focusRegion === "detail" ? "#5599ff" : "#444444"}
       title=" detail "
@@ -37,7 +35,7 @@ export function DetailPanel({
       paddingRight={1}
     >
       <scrollbox flexGrow={1} focused={focusRegion === "detail"}>
-        {row ? <RowDetail row={row} /> : <text fg="#666666">no selection</text>}
+        {row ? <RowDetail row={row} /> : <text>no selection</text>}
       </scrollbox>
     </box>
   );
@@ -46,33 +44,38 @@ export function DetailPanel({
 function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
   return (
     <box flexDirection="column">
-      <text fg="#ffffff">{row.address}</text>
-      <text fg="#666666">
-        {row.paths.length === 1 ? row.paths[0] : `${row.paths.length} files`}
-      </text>
+      <text>{row.address}</text>
       <Spacer />
 
-      <text fg="#888888">balances</text>
+      <text>files</text>
+      {row.paths.map((path) => (
+        <text key={path}>• {path}</text>
+      ))}
+
+      <Spacer />
+      <text>balances</text>
       <BalanceLine label="mainnet" state={row.balances.mainnet} />
       <BalanceLine label=" devnet" state={row.balances.devnet} />
       <BalanceLine label="testnet" state={row.balances.testnet} />
 
       <Spacer />
-      <text fg="#888888">programs</text>
+      <text>programs</text>
       <RecordListView
         state={row.programs}
         itemKey={(p) => p.programDataAddress}
         renderItem={(p) =>
-          `${p.programAddress === null ? "unresolved" : shortAddress(p.programAddress)} ${formatSol(p.lamports)} ◎`
+          p.programAddress === null
+            ? ["unresolved", `data ${p.programDataAddress}`, `${formatSol(p.lamports)} ◎`]
+            : [p.programAddress, `${formatSol(p.lamports)} ◎`]
         }
       />
 
       <Spacer />
-      <text fg="#888888">buffers</text>
+      <text>buffers</text>
       <RecordListView
         state={row.buffers}
         itemKey={(b) => b.bufferAddress}
-        renderItem={(b) => `${shortAddress(b.bufferAddress)} ${formatSol(b.lamports)} ◎`}
+        renderItem={(b) => [b.bufferAddress, `${formatSol(b.lamports)} ◎`]}
       />
 
       <Spacer />
@@ -89,9 +92,9 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
 function ReclaimableLine({ total }: { readonly total: ReclaimableTotal }): React.ReactNode {
   switch (total.status) {
     case "pending":
-      return <text fg="#666666">reclaimable: loading…</text>;
+      return <text>reclaimable: loading…</text>;
     case "unavailable":
-      return <text fg="#666666">reclaimable: —</text>;
+      return <text>reclaimable: —</text>;
     case "partial":
       return <text fg="#dddd55">reclaimable: ≥{formatSol(total.value)} ◎ (partial)</text>;
     case "complete":
@@ -108,8 +111,8 @@ function BalanceLine({
 }): React.ReactNode {
   return (
     <box flexDirection="row">
-      <text fg="#aaaaaa">{label} </text>
-      <text fg="#dddddd">{formatBalanceCell(state)} ◎</text>
+      <text>{label} </text>
+      <text>{formatBalanceCell(state)} ◎</text>
     </box>
   );
 }
@@ -131,13 +134,13 @@ function RecordListView<T>({
 }: {
   readonly state: LoadState<readonly T[]>;
   readonly itemKey: (item: T) => string;
-  readonly renderItem: (item: T) => string;
+  readonly renderItem: (item: T) => readonly string[];
 }): React.ReactNode {
   switch (state.status) {
     case "pending":
-      return <text fg="#666666">loading…</text>;
+      return <text>loading…</text>;
     case "skipped":
-      return <text fg="#666666">{state.reason}</text>;
+      return <text>{state.reason}</text>;
     case "error":
       return <text fg="#dd5555">error: {state.message}</text>;
     case "loaded":
@@ -146,11 +149,19 @@ function RecordListView<T>({
       }
       return (
         <box flexDirection="column">
-          {state.value.map((item) => (
-            <text key={itemKey(item)} fg="#cccccc">
-              • {renderItem(item)}
-            </text>
-          ))}
+          {state.value.map((item) => {
+            const key = itemKey(item);
+            return (
+              <box key={key} flexDirection="column">
+                {renderItem(item).map((line, index) => (
+                  <text key={`${key}:${index}`}>
+                    {index === 0 ? "• " : "  "}
+                    {line}
+                  </text>
+                ))}
+              </box>
+            );
+          })}
         </box>
       );
   }

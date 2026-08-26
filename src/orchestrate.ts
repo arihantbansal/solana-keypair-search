@@ -5,21 +5,22 @@ import { ALL_CLUSTERS, type Cluster, type RpcClients } from "./rpc/clients.ts";
 import { fetchAccountSnapshots } from "./rpc/balances.ts";
 import {
   createProgramAddressResolver,
+  createProgramRequestScheduler,
   fetchBuffersByAuthority,
   fetchProgramsByAuthority,
 } from "./rpc/programs.ts";
-import type { ProgramAddressResolver } from "./rpc/programs.ts";
+import type { ProgramAddressResolver, ProgramRequestScheduler } from "./rpc/programs.ts";
 import { PROGRAM_OWNERS } from "./rpc/constants.ts";
 import { useAppStore } from "./state/store.ts";
 import type { LoadState } from "./state/types.ts";
 
 /** Max addresses processed per RPC fan-out batch. */
 const FLUSH_BATCH_SIZE = 50;
-/** Concurrent program/buffer queries (each is a separate getProgramAccounts). */
+/** Concurrent rows feeding the shared, rate-limited program request scheduler. */
 const PROGRAM_QUERY_CONCURRENCY = 4;
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "rpc error";
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : "rpc error";
 }
 
 /**
@@ -56,7 +57,12 @@ export async function runPipeline(opts: {
   // user who disables mainnet must not have their address inventory sent to
   // a mainnet RPC anyway.
   const programsEnabled = opts.canQueryPrograms && opts.clustersEnabled.has("mainnet");
-  const resolveProgramAddress = createProgramAddressResolver(opts.clients.mainnet, opts.signal);
+  const scheduleProgramRequest = createProgramRequestScheduler(opts.signal);
+  const resolveProgramAddress = createProgramAddressResolver(
+    opts.clients.mainnet,
+    scheduleProgramRequest,
+    opts.signal,
+  );
   // Name the actual blocker first: with mainnet disabled, no API key would
   // change anything — the Helius hint would send the user on a wrong errand.
   const programsSkipReason = opts.clustersEnabled.has("mainnet")
@@ -74,7 +80,13 @@ export async function runPipeline(opts: {
       ),
     );
     if (programsEnabled && !opts.signal.aborted) {
-      await fetchProgramsForBatch(opts.clients, batch, resolveProgramAddress, opts.signal);
+      await fetchProgramsForBatch(
+        opts.clients,
+        batch,
+        resolveProgramAddress,
+        scheduleProgramRequest,
+        opts.signal,
+      );
     }
   };
 
@@ -154,8 +166,9 @@ async function fetchClusterBalances(
         status: "loaded",
         value: snap.lamports,
       });
-      // Mainnet snapshot also tells us if this is a program keypair.
-      if (cluster === "mainnet" && PROGRAM_OWNERS.has(snap.owner)) {
+      // Any selected cluster can reveal that a keypair address is itself a
+      // deployed program account; those are not wallet keypairs.
+      if (PROGRAM_OWNERS.has(snap.owner)) {
         actions.markProgramKeypair(addr);
       }
     }
@@ -176,6 +189,7 @@ async function fetchProgramsForBatch(
   clients: RpcClients,
   addresses: readonly Address[],
   resolveProgramAddress: ProgramAddressResolver,
+  scheduleProgramRequest: ProgramRequestScheduler,
   signal: AbortSignal,
 ): Promise<void> {
   const { actions } = useAppStore.getState();
@@ -206,11 +220,18 @@ async function fetchProgramsForBatch(
       }
       await Promise.all([
         settleQuery(
-          () => fetchProgramsByAuthority(clients.mainnet, addr, resolveProgramAddress, signal),
+          () =>
+            fetchProgramsByAuthority(
+              clients.mainnet,
+              addr,
+              resolveProgramAddress,
+              scheduleProgramRequest,
+              signal,
+            ),
           (state) => actions.setPrograms(addr, state),
         ),
         settleQuery(
-          () => fetchBuffersByAuthority(clients.mainnet, addr, signal),
+          () => fetchBuffersByAuthority(clients.mainnet, addr, scheduleProgramRequest, signal),
           (state) => actions.setBuffers(addr, state),
         ),
       ]);

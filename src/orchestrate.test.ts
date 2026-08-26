@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lamports } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import { runPipeline } from "./orchestrate.ts";
 import { createClients, type Cluster, type RpcClients } from "./rpc/clients.ts";
-import { useAppStore } from "./state/store.ts";
+import { BPF_LOADER_UPGRADEABLE } from "./rpc/constants.ts";
+import { selectVisibleRows, useAppStore } from "./state/store.ts";
 import type { RowState } from "./state/types.ts";
 import { KNOWN_GOOD, resetStore, withTempDir } from "./testkit.ts";
 
@@ -23,6 +25,22 @@ interface ParsedRpcRequest {
   readonly params: unknown;
 }
 
+interface MockAccount {
+  readonly data: readonly [string, "base64"];
+  readonly executable: boolean;
+  readonly lamports: number;
+  readonly owner: Address;
+  readonly rentEpoch: number;
+  readonly space: number;
+}
+
+interface MockAccountResponse {
+  readonly context: { readonly slot: number; readonly apiVersion: string };
+  readonly value: readonly (MockAccount | null)[];
+}
+
+type MockRpcResult = MockAccountResponse | readonly never[] | null;
+
 function parseRpcRequest(raw: string): ParsedRpcRequest | null {
   const parsed: unknown = JSON.parse(raw);
   if (typeof parsed !== "object" || parsed === null) {
@@ -39,7 +57,7 @@ function parseRpcRequest(raw: string): ParsedRpcRequest | null {
 }
 
 /** Build the JSON-RPC result payload for the methods the pipeline uses. */
-function resultFor(request: ParsedRpcRequest): unknown {
+function resultFor(request: ParsedRpcRequest): MockRpcResult {
   if (request.method === "getMultipleAccounts") {
     // Mirror the account count so every queried address decodes as a
     // non-existent (zero-balance) account.
@@ -47,9 +65,19 @@ function resultFor(request: ParsedRpcRequest): unknown {
     if (Array.isArray(request.params) && Array.isArray(request.params[0])) {
       count = request.params[0].length;
     }
+    const account: MockAccount | null = accountOwner
+      ? {
+          data: ["", "base64"],
+          executable: true,
+          lamports: 1,
+          owner: accountOwner,
+          rentEpoch: 0,
+          space: 36,
+        }
+      : null;
     return {
       context: { slot: 1, apiVersion: "1.18.0" },
-      value: Array.from({ length: count }, () => null),
+      value: Array.from({ length: count }, () => account),
     };
   }
   if (request.method === "getProgramAccounts") {
@@ -67,11 +95,13 @@ function resultFor(request: ParsedRpcRequest): unknown {
  */
 const requests: RecordedRequest[] = [];
 let hangRequests = false;
+let accountOwner: Address | null = null;
 let clients: RpcClients;
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   requests.length = 0;
   hangRequests = false;
+  accountOwner = null;
   resetStore();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -142,6 +172,24 @@ describe("runPipeline", () => {
     expect(row.buffers).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.balances.mainnet).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.balances.devnet).toEqual({ status: "loaded", value: lamports(0n) });
+  });
+
+  test("loader-owned accounts are hidden when discovered on devnet", async () => {
+    accountOwner = BPF_LOADER_UPGRADEABLE;
+    await withTempDir(async (dir) => {
+      writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
+      await runPipeline({
+        roots: [dir],
+        clients,
+        clustersEnabled: new Set<Cluster>(["devnet"]),
+        canQueryPrograms: false,
+        signal: new AbortController().signal,
+      });
+    });
+
+    const row = onlyRow();
+    expect(row.isProgramKeypair).toBe(true);
+    expect(selectVisibleRows(useAppStore.getState())).toEqual([]);
   });
 
   test("mainnet enabled: program and buffer queries go to the mainnet endpoint", async () => {

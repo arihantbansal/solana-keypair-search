@@ -40,7 +40,7 @@ export interface RowState {
   readonly address: Address;
   /** Multiple files can hold the same secret key — track all paths. */
   readonly paths: readonly string[];
-  /** True if mainnet says this account is owned by a BPF loader. Hidden from list. */
+  /** True if a selected cluster says this account is owned by a BPF loader. */
   readonly isProgramKeypair: boolean;
   readonly balances: Readonly<Record<Cluster, LoadState<Lamports>>>;
   readonly programs: LoadState<readonly ProgramRecord[]>;

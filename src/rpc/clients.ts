@@ -2,7 +2,7 @@ import { createSolanaRpc } from "@solana/kit";
 
 export type Cluster = "mainnet" | "devnet" | "testnet";
 
-export const ALL_CLUSTERS: readonly Cluster[] = ["mainnet", "devnet", "testnet"];
+export const ALL_CLUSTERS = ["mainnet", "devnet", "testnet"] as const satisfies readonly Cluster[];
 
 export interface RpcEndpoints {
   readonly mainnet: string;

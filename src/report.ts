@@ -1,4 +1,4 @@
-import type { AppState } from "./state/store.ts";
+import { isProgramKeypair, type AppState } from "./state/store.ts";
 import type { LoadState } from "./state/types.ts";
 
 /** Loaded values as-is, failures as `{ error }`, and lookups we never ran as null. */
@@ -19,7 +19,7 @@ export function renderJsonReport(state: AppState): string {
   const rows = [...state.rows.values()];
   const report = {
     wallets: rows
-      .filter((row) => !row.isProgramKeypair)
+      .filter((row) => !isProgramKeypair(row))
       .map((row) => ({
         address: row.address,
         paths: row.paths,
@@ -33,7 +33,7 @@ export function renderJsonReport(state: AppState): string {
         buffers: cell(row.buffers),
       })),
     programKeypairs: rows
-      .filter((row) => row.isProgramKeypair)
+      .filter(isProgramKeypair)
       .map((row) => ({ address: row.address, paths: row.paths })),
   };
   return JSON.stringify(

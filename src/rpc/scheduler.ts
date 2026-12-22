@@ -8,7 +8,7 @@ export type RequestScheduler = <T>(request: (signal: AbortSignal) => Promise<T>)
 
 const DEFAULT_INTERVAL_MS = 250;
 const DEFAULT_RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000] as const;
-const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 /** Cap on a server-supplied Retry-After so a bad header cannot stall the scan. */
 const MAX_RETRY_AFTER_MS = 30_000;
 
@@ -68,7 +68,11 @@ export function createRequestScheduler(
 }
 
 function isTransientRpcError(cause: unknown): boolean {
-  if (cause instanceof TypeError) {
+  // fetch reports connection failures as TypeError and AbortSignal.timeout as TimeoutError.
+  if (
+    cause instanceof TypeError ||
+    (cause instanceof DOMException && cause.name === "TimeoutError")
+  ) {
     return true;
   }
   if (!isSolanaError(cause, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR)) {

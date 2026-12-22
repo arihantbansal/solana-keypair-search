@@ -60,7 +60,7 @@ describe("App", () => {
     actions.addOrMergeKeypair(B, "/b.json");
     actions.toggleSelection(A);
     actions.toggleSelection(B);
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
 
     const copied: string[] = [];
     const s = await renderApp(noop);

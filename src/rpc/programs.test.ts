@@ -10,6 +10,8 @@ import {
 } from "./programs.ts";
 import type { RequestScheduler } from "./scheduler.ts";
 
+/** Base58 of the Option tag 1 followed by A's 32 zero bytes. */
+const SOME_A = "JEKNVnkbo3jma5nREBBJCDoXFVeKkD56V3xKrvRmWxFH";
 const RPC_URL = "http://programs.test";
 const immediate: RequestScheduler = (request) => request(new AbortController().signal);
 
@@ -119,9 +121,22 @@ describe("loader account queries", () => {
         encoding: "base64",
         filters: [
           { memcmp: { bytes: "5Sxr3", encoding: "base58", offset: 0 } },
-          { memcmp: { bytes: A, encoding: "base58", offset: 13 } },
+          { memcmp: { bytes: SOME_A, encoding: "base58", offset: 12 } },
         ],
       },
+    ]);
+  });
+
+  test("a failed program ID lookup keeps the program, marked unresolved", async () => {
+    results.push([account(C, "", 123, 45)]);
+    const records = await fetchProgramsByAuthority(
+      createSolanaRpc(RPC_URL),
+      A,
+      () => Promise.reject(new Error("timed out")),
+      immediate,
+    );
+    expect(records).toEqual([
+      { programAddress: null, programDataAddress: C, lamports: lamports(123n) },
     ]);
   });
 
@@ -138,7 +153,7 @@ describe("loader account queries", () => {
         encoding: "base64",
         filters: [
           { memcmp: { bytes: "2UzHM", encoding: "base58", offset: 0 } },
-          { memcmp: { bytes: A, encoding: "base58", offset: 5 } },
+          { memcmp: { bytes: SOME_A, encoding: "base58", offset: 4 } },
         ],
       },
     ]);

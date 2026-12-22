@@ -4,6 +4,51 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KNOWN_GOOD, withTempFile } from "./testkit.ts";
 
+interface RpcRequest {
+  readonly id: unknown;
+  readonly method: string;
+  readonly params: readonly unknown[];
+}
+
+/** Every address exists with 5 lamports and holds nothing else. */
+function answer({ id, method, params }: RpcRequest): Response {
+  const context = { slot: 1 };
+  const account = {
+    data: ["", "base64"],
+    executable: false,
+    lamports: 5,
+    owner: "11111111111111111111111111111111",
+    rentEpoch: 0,
+    space: 0,
+  };
+  const addresses = Array.isArray(params[0]) ? params[0] : [];
+  const results: Readonly<Record<string, unknown>> = {
+    getMultipleAccounts: { context, value: addresses.map(() => account) },
+    getTokenAccountsByOwner: { context, value: [] },
+    getProgramAccounts: [],
+  };
+  return Response.json({ jsonrpc: "2.0", id, result: results[method] });
+}
+
+/** Serve a local RPC and pass the environment that points every cluster at it. */
+async function withRpc(
+  respond: (request: RpcRequest) => Response | Promise<Response>,
+  run: (env: Record<string, string | undefined>) => Promise<void>,
+): Promise<void> {
+  const server = Bun.serve({ port: 0, fetch: async (req) => respond(await req.json()) });
+  const url = server.url.href;
+  try {
+    await run({
+      ...process.env,
+      SOLANA_MAINNET_RPC_URL: url,
+      SOLANA_DEVNET_RPC_URL: url,
+      SOLANA_TESTNET_RPC_URL: url,
+    });
+  } finally {
+    await server.stop(true);
+  }
+}
+
 /**
  * Process-level behavior of the real CLI, spawned as a child. These tests
  * exist because shutdown wiring (SIGINT vs keypress) only exists across the
@@ -39,39 +84,10 @@ describe("cli process", () => {
   }, 10_000);
 
   test("piped output is plain JSON and the process exits on its own", async () => {
-    // Echo-style RPC: every address exists with 5 lamports and nothing else.
-    const server = Bun.serve({
-      port: 0,
-      fetch: async (req) => {
-        const { id, method, params } = await req.json();
-        const context = { slot: 1 };
-        const account = {
-          data: ["", "base64"],
-          executable: false,
-          lamports: 5,
-          owner: "11111111111111111111111111111111",
-          rentEpoch: 0,
-          space: 0,
-        };
-        const result =
-          method === "getMultipleAccounts"
-            ? { context, value: params[0].map(() => account) }
-            : method === "getTokenAccountsByOwner"
-              ? { context, value: [] }
-              : [];
-        return Response.json({ jsonrpc: "2.0", id, result });
-      },
-    });
-    const url = server.url.href;
-    try {
+    await withRpc(answer, async (env) => {
       await withTempFile(JSON.stringify(KNOWN_GOOD), async (path) => {
         const proc = Bun.spawn(["bun", "run", "src/cli.tsx", dirname(path)], {
-          env: {
-            ...process.env,
-            SOLANA_MAINNET_RPC_URL: url,
-            SOLANA_DEVNET_RPC_URL: url,
-            SOLANA_TESTNET_RPC_URL: url,
-          },
+          env,
           stdio: ["ignore", "pipe", "pipe"],
         });
         const stdout = await new Response(proc.stdout).text();
@@ -80,6 +96,7 @@ describe("cli process", () => {
         expect(JSON.parse(stdout)).toMatchObject({
           wallets: [
             {
+              paths: [expect.stringContaining("keypair.json")],
               lamports: { mainnet: 5, devnet: 5, testnet: 5 },
               tokens: [],
               programs: [],
@@ -89,9 +106,51 @@ describe("cli process", () => {
           programKeypairs: [],
         });
       });
-    } finally {
-      await server.stop(true);
-    }
+    });
+  }, 10_000);
+
+  test("a failed lookup is reported in the JSON and the exit code", async () => {
+    const refuseTokens = (request: RpcRequest): Response =>
+      request.method === "getTokenAccountsByOwner"
+        ? new Response("forbidden", { status: 403 })
+        : answer(request);
+    await withRpc(refuseTokens, async (env) => {
+      await withTempFile(JSON.stringify(KNOWN_GOOD), async (path) => {
+        const proc = Bun.spawn(["bun", "run", "src/cli.tsx", dirname(path)], {
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const stdout = await new Response(proc.stdout).text();
+
+        expect(await proc.exited).toBe(1);
+        expect(JSON.parse(stdout)).toMatchObject({
+          wallets: [{ lamports: { mainnet: 5 }, tokens: { error: expect.any(String) } }],
+        });
+      });
+    });
+  }, 10_000);
+
+  test("q quits promptly while requests are stalled", async () => {
+    const firstRequest = Promise.withResolvers<string>();
+    const stall = (): Promise<Response> => {
+      firstRequest.resolve("received");
+      return new Promise(() => {});
+    };
+    await withRpc(stall, async (env) => {
+      await withTempFile(JSON.stringify(KNOWN_GOOD), async (path) => {
+        const proc = Bun.spawn(["bun", "run", "src/cli.tsx", dirname(path)], {
+          env,
+          terminal: { cols: 120, rows: 30 },
+        });
+        try {
+          expect(await Promise.race([firstRequest.promise, Bun.sleep(4_000)])).toBe("received");
+          proc.terminal?.write("q");
+          expect(await Promise.race([proc.exited, Bun.sleep(3_000)])).toBe(0);
+        } finally {
+          proc.kill();
+        }
+      });
+    });
   }, 10_000);
 
   test("exits non-zero when every explicit root is inaccessible", async () => {

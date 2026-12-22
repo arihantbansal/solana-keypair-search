@@ -12,7 +12,7 @@ describe("addOrMergeKeypair", () => {
     expect(row).toBeDefined();
     expect(row?.address).toBe(A);
     expect(row?.paths).toEqual(["/path/a.json"]);
-    expect(row?.isProgramKeypair).toBe(false);
+    expect(row?.programOn).toEqual([]);
     expect(row?.balances.mainnet.status).toBe("pending");
     expect(row?.programs.status).toBe("pending");
     expect(row?.buffers.status).toBe("pending");
@@ -52,7 +52,7 @@ describe("addOrMergeKeypair", () => {
   });
 });
 
-describe("markProgramKeypair", () => {
+describe("markProgram", () => {
   test("hides the row from selectVisibleRows and snaps cursor", () => {
     const { actions } = useAppStore.getState();
     actions.addOrMergeKeypair(A, "/p");
@@ -61,7 +61,7 @@ describe("markProgramKeypair", () => {
 
     // Move cursor onto A, then mark A as a program keypair → cursor must move.
     useAppStore.setState({ cursorAddress: A });
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
 
     const state = useAppStore.getState();
     expect(selectVisibleRows(state)).toHaveLength(1);
@@ -76,7 +76,7 @@ describe("markProgramKeypair", () => {
     actions.toggleSelection(A);
     actions.toggleSelection(B);
 
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
 
     const { selection } = useAppStore.getState();
     expect(selection.has(A)).toBe(false);
@@ -86,10 +86,52 @@ describe("markProgramKeypair", () => {
   test("is a no-op if the row is already marked", () => {
     const { actions } = useAppStore.getState();
     actions.addOrMergeKeypair(A, "/p");
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
     const before = useAppStore.getState().rows;
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
     expect(useAppStore.getState().rows).toBe(before);
+  });
+});
+
+describe("program keypairs that hold something else", () => {
+  const funded = { status: "loaded", value: lamports(7n) } as const;
+
+  test("stays visible when funded on another cluster, whichever answer comes first", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setBalance(A, "mainnet", funded);
+    actions.markProgram(A, "devnet");
+
+    actions.addOrMergeKeypair(B, "/q");
+    actions.markProgram(B, "devnet");
+    actions.setBalance(B, "mainnet", funded);
+
+    const visible = selectVisibleRows(useAppStore.getState()).map((r) => r.address);
+    expect(visible.toSorted()).toEqual([A, B]);
+  });
+
+  test("the program account's own rent does not count as funds", () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/p");
+    actions.setBalance(A, "devnet", funded);
+    actions.markProgram(A, "devnet");
+    expect(selectVisibleRows(useAppStore.getState())).toEqual([]);
+  });
+
+  test("reappears with a cursor when tokens are found or a lookup fails", () => {
+    const { actions } = useAppStore.getState();
+    for (const state of [
+      { status: "loaded", value: [{ tokenAccount: B, mint: C, amount: "1" }] },
+      { status: "error", message: "boom" },
+    ] as const) {
+      resetStore();
+      actions.addOrMergeKeypair(A, "/p");
+      actions.markProgram(A, "mainnet");
+      expect(useAppStore.getState().cursorAddress).toBeNull();
+      actions.setTokens(A, state);
+      expect(selectVisibleRows(useAppStore.getState())).toHaveLength(1);
+      expect(useAppStore.getState().cursorAddress).toBe(A);
+    }
   });
 });
 
@@ -124,7 +166,7 @@ describe("selectVisibleRows memoization", () => {
     const { actions } = useAppStore.getState();
     actions.addOrMergeKeypair(A, "/p");
     actions.addOrMergeKeypair(B, "/q");
-    actions.markProgramKeypair(A);
+    actions.markProgram(A, "mainnet");
     const visible = selectVisibleRows(useAppStore.getState());
     expect(visible.map((r) => r.address)).toEqual([B]);
   });

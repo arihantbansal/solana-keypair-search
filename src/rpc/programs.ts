@@ -1,4 +1,4 @@
-import { getBase58Decoder, getU32Encoder } from "@solana/kit";
+import { getAddressEncoder, getBase58Decoder, getU32Encoder } from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
 import type { SolanaRpc } from "./clients.ts";
 import { asBase58EncodedBytes } from "./brand.ts";
@@ -12,8 +12,8 @@ import type { RequestScheduler } from "./scheduler.ts";
 export interface ProgramRecord {
   /**
    * The on-chain Program account address — this is what users want to
-   * copy/use. Null when the ProgramData → Program resolution found no
-   * match; we deliberately do NOT substitute the ProgramData address,
+   * copy/use. Null when the ProgramData → Program resolution failed or
+   * found no match; we deliberately do NOT substitute the ProgramData address,
    * because that is a different account and copying it would be wrong.
    */
   readonly programAddress: Address | null;
@@ -43,6 +43,12 @@ const BUFFER_DISCRIMINATOR = loaderStateDiscriminator(1);
 
 function loaderStateDiscriminator(value: number) {
   const bytes = getU32Encoder().encode(value);
+  return asBase58EncodedBytes(getBase58Decoder().decode(bytes));
+}
+
+/** Bytes of `Some(authority)`: the Option tag followed by the pubkey. */
+function someAuthority(authority: Address) {
+  const bytes = new Uint8Array([1, ...getAddressEncoder().encode(authority)]);
   return asBase58EncodedBytes(getBase58Decoder().decode(bytes));
 }
 
@@ -133,7 +139,7 @@ export async function fetchProgramsByAuthority(
           {
             memcmp: {
               offset: PROGRAM_DATA_AUTHORITY_OFFSET,
-              bytes: asBase58EncodedBytes(authority),
+              bytes: someAuthority(authority),
               encoding: "base58",
             },
           },
@@ -144,7 +150,8 @@ export async function fetchProgramsByAuthority(
 
   return Promise.all(
     programDataAccounts.map(async (entry) => {
-      const programAddress = await resolveProgramAddress(entry.pubkey);
+      // One failed ID lookup must not discard the programs already found.
+      const programAddress = await resolveProgramAddress(entry.pubkey).catch(() => null);
       return {
         programAddress,
         programDataAddress: entry.pubkey,
@@ -183,7 +190,7 @@ export async function fetchBuffersByAuthority(
           {
             memcmp: {
               offset: BUFFER_AUTHORITY_OFFSET,
-              bytes: asBase58EncodedBytes(authority),
+              bytes: someAuthority(authority),
               encoding: "base58",
             },
           },

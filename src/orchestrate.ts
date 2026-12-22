@@ -14,8 +14,8 @@ import { fetchTokensByOwner } from "./rpc/tokens.ts";
 import { useAppStore } from "./state/store.ts";
 import type { LoadState } from "./state/types.ts";
 
-/** Max addresses per balance request round. */
-const FLUSH_BATCH_SIZE = 50;
+/** Max addresses per balance request. */
+const BALANCE_BATCH_SIZE = 50;
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : "rpc error";
@@ -24,10 +24,9 @@ function errorMessage(cause: unknown): string {
 /**
  * Orchestrate the scan → balances → tokens/programs/buffers pipeline.
  *
- * Balances are batched and serialized through `flushInFlight`: keypairs found
- * during a flush are picked up by the next one. The per-wallet lookups are far
- * slower on rate-limited endpoints, so they queue separately and never hold up
- * the balances of wallets found later.
+ * Each cluster drains its own balance queue, so a stalled devnet cannot hold up
+ * mainnet. The per-wallet lookups are far slower on rate-limited endpoints, so
+ * they queue separately and never hold up the balances of wallets found later.
  */
 export async function runPipeline(opts: {
   readonly roots: readonly string[];
@@ -38,10 +37,8 @@ export async function runPipeline(opts: {
   const { actions } = useAppStore.getState();
   const { mainnet } = opts.clients;
 
-  const pendingAddresses: Address[] = [];
   const seenAddresses = new Set<Address>();
   const walletLookups: Promise<void>[] = [];
-  let flushInFlight: Promise<void> | null = null;
 
   const disabledClusters = ALL_CLUSTERS.filter((c) => !opts.clustersEnabled.has(c));
   // Token, program, and buffer lookups are mainnet-only, and `--networks` must
@@ -49,11 +46,6 @@ export async function runPipeline(opts: {
   // to a mainnet RPC anyway.
   const mainnetEnabled = opts.clustersEnabled.has("mainnet");
 
-  const balanceSchedulers: Readonly<Record<Cluster, RequestScheduler>> = {
-    mainnet: createRequestScheduler(opts.signal),
-    devnet: createRequestScheduler(opts.signal),
-    testnet: createRequestScheduler(opts.signal),
-  };
   const scheduleToken = createRequestScheduler(opts.signal);
   const scheduleLoader = createRequestScheduler(opts.signal);
   const resolveProgramAddress = createProgramAddressResolver(mainnet, scheduleLoader);
@@ -87,35 +79,35 @@ export async function runPipeline(opts: {
     ]);
   };
 
-  const flushBalances = async (): Promise<void> => {
-    while (!opts.signal.aborted && pendingAddresses.length > 0) {
-      const batch = pendingAddresses.splice(0, FLUSH_BATCH_SIZE);
-      await Promise.all(
-        [...opts.clustersEnabled].map((cluster) =>
-          fetchClusterBalances(
-            opts.clients,
-            cluster,
-            batch,
-            balanceSchedulers[cluster],
-            opts.signal,
-          ),
-        ),
-      );
-      if (!mainnetEnabled || opts.signal.aborted) {
-        continue;
-      }
-      const { rows } = useAppStore.getState();
-      for (const address of batch) {
-        // Program keypairs are hidden, so don't spend rate limit on them.
-        if (!rows.get(address)?.isProgramKeypair) {
-          walletLookups.push(lookUpWallet(address));
+  const createBalanceQueue = (cluster: Cluster) => {
+    const schedule = createRequestScheduler(opts.signal);
+    const pending: Address[] = [];
+    let draining: Promise<void> | null = null;
+
+    const drain = async (): Promise<void> => {
+      while (!opts.signal.aborted && pending.length > 0) {
+        const batch = pending.splice(0, BALANCE_BATCH_SIZE);
+        await fetchClusterBalances(opts.clients, cluster, batch, schedule, opts.signal);
+        if (cluster === "mainnet" && !opts.signal.aborted) {
+          walletLookups.push(...batch.map(lookUpWallet));
         }
       }
-    }
-    // Cleared in the same tick as the loop's last check. Clearing it later (in a
-    // `finally`) would strand a keypair that arrives in between.
-    flushInFlight = null;
+      // Cleared in the same tick as the loop's last check. Clearing it later (in
+      // a `finally`) would strand a keypair that arrives in between.
+      draining = null;
+    };
+
+    return {
+      add: (address: Address): void => {
+        pending.push(address);
+        draining ??= drain();
+      },
+      settled: async (): Promise<void> => {
+        await draining;
+      },
+    };
   };
+  const balanceQueues = [...opts.clustersEnabled].map(createBalanceQueue);
 
   const onKeypair = (kp: ParsedKeypair): void => {
     actions.addOrMergeKeypair(kp.address, kp.path);
@@ -138,8 +130,9 @@ export async function runPipeline(opts: {
       actions.setBuffers(kp.address, skipped);
     }
 
-    pendingAddresses.push(kp.address);
-    flushInFlight ??= flushBalances();
+    for (const queue of balanceQueues) {
+      queue.add(kp.address);
+    }
   };
 
   await runScan(
@@ -151,9 +144,8 @@ export async function runPipeline(opts: {
     opts.signal,
   );
 
-  // The scan is over, so no new flush can start and no lookup can be added
-  // once the current flush has drained.
-  await flushInFlight;
+  // The scan is over, so no lookup can be added once the queues have drained.
+  await Promise.all(balanceQueues.map((queue) => queue.settled()));
   await Promise.all(walletLookups);
 }
 
@@ -176,10 +168,8 @@ async function fetchClusterBalances(
         status: "loaded",
         value: snap.lamports,
       });
-      // Any selected cluster can reveal that a keypair address is itself a
-      // deployed program account; those are not wallet keypairs.
       if (PROGRAM_OWNERS.has(snap.owner)) {
-        actions.markProgramKeypair(addr);
+        actions.markProgram(addr, cluster);
       }
     }
   } catch (err) {

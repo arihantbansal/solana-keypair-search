@@ -5,7 +5,7 @@ import { lamports } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { runPipeline } from "./orchestrate.ts";
 import { createClients, type Cluster, type RpcClients } from "./rpc/clients.ts";
-import { BPF_LOADER_UPGRADEABLE } from "./rpc/constants.ts";
+import { BPF_LOADER_UPGRADEABLE, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "./rpc/constants.ts";
 import { selectVisibleRows, useAppStore } from "./state/store.ts";
 import type { RowState } from "./state/types.ts";
 import { B, C, KNOWN_GOOD, resetStore, withTempDir } from "./testkit.ts";
@@ -61,6 +61,14 @@ function parseRpcRequest(raw: string): ParsedRpcRequest | null {
   };
 }
 
+function tokenAmountsFor(params: unknown): readonly string[] {
+  const filter: unknown = Array.isArray(params) ? params[1] : undefined;
+  if (typeof filter !== "object" || filter === null || !("programId" in filter)) {
+    throw new Error("token query without a programId");
+  }
+  return tokenAmounts[String(filter.programId)] ?? [];
+}
+
 /** Build the JSON-RPC result payload for the methods the pipeline uses. */
 function resultFor(request: ParsedRpcRequest): MockRpcResult {
   if (request.method === "getMultipleAccounts") {
@@ -88,7 +96,7 @@ function resultFor(request: ParsedRpcRequest): MockRpcResult {
   if (request.method === "getTokenAccountsByOwner") {
     return {
       context: { slot: 1, apiVersion: "1.18.0" },
-      value: tokenAmounts.map((amount) => ({
+      value: tokenAmountsFor(request.params).map((amount) => ({
         pubkey: B,
         account: {
           data: {
@@ -114,16 +122,17 @@ function resultFor(request: ParsedRpcRequest): MockRpcResult {
  * underlying fetch reference is read.
  */
 const requests: RecordedRequest[] = [];
-let hangRequests = false;
+/** Requests matching this never get an answer; they end only when aborted. */
+let stalled: (request: RecordedRequest) => boolean = () => false;
 let accountOwner: Address | null = null;
-let tokenAmounts: readonly string[] = [];
+let tokenAmounts: Readonly<Record<string, readonly string[]>> = {};
 let clients: RpcClients;
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   requests.length = 0;
-  hangRequests = false;
   accountOwner = null;
-  tokenAmounts = [];
+  tokenAmounts = {};
+  stalled = () => false;
   resetStore();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -135,7 +144,7 @@ beforeEach(() => {
         return new Response("bad request", { status: 400 });
       }
       requests.push({ url, method: request.method });
-      if (hangRequests) {
+      if (stalled({ url, method: request.method })) {
         // Emulate a stalled RPC that only unblocks when the caller's abort
         // signal fires — this is what real fetch does with init.signal.
         return new Promise<Response>((_resolve, reject) => {
@@ -170,6 +179,39 @@ function onlyRow(): RowState {
     throw new Error(`expected exactly one row, got ${rows.length}`);
   }
   return rows[0];
+}
+
+/** Run the pipeline on mainnet + devnet until `done`, then quit it. */
+async function runUntil(done: () => boolean, wallets = 1): Promise<void> {
+  const quit = new AbortController();
+  await withTempDir(async (dir) => {
+    writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
+    for (let i = 1; i < wallets; i += 1) {
+      const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+      const secret = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+      const publicKey = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey));
+      const bytes = [...secret.subarray(-32), ...publicKey];
+      writeFileSync(join(dir, `extra-${i}.json`), JSON.stringify(bytes));
+    }
+    const pipeline = runPipeline({
+      roots: [dir],
+      clients,
+      clustersEnabled: new Set<Cluster>(["mainnet", "devnet"]),
+      signal: quit.signal,
+    });
+    try {
+      const deadline = Date.now() + 3_000;
+      while (useAppStore.getState().rows.size === 0 || !done()) {
+        if (Date.now() > deadline) {
+          throw new Error("pipeline did not reach the expected state in 3s");
+        }
+        await Bun.sleep(5);
+      }
+    } finally {
+      quit.abort();
+      await pipeline;
+    }
+  });
 }
 
 describe("runPipeline", () => {
@@ -209,7 +251,7 @@ describe("runPipeline", () => {
     });
 
     const row = onlyRow();
-    expect(row.isProgramKeypair).toBe(true);
+    expect(row.programOn).toEqual(["devnet"]);
     expect(selectVisibleRows(useAppStore.getState())).toEqual([]);
   });
 
@@ -235,7 +277,7 @@ describe("runPipeline", () => {
   });
 
   test("token holdings from both token programs are reported, empty accounts are not", async () => {
-    tokenAmounts = ["2500000", "0"];
+    tokenAmounts = { [TOKEN_PROGRAM]: ["25", "0"], [TOKEN_2022_PROGRAM]: ["7"] };
     await withTempDir(async (dir) => {
       writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
       await runPipeline({
@@ -246,13 +288,35 @@ describe("runPipeline", () => {
       });
     });
 
-    // The mock returns the same two accounts for each of the two programs.
-    const held = { tokenAccount: B, mint: C, amount: "2500000" };
-    expect(onlyRow().tokens).toEqual({ status: "loaded", value: [held, held] });
+    expect(onlyRow().tokens).toEqual({
+      status: "loaded",
+      value: [
+        { tokenAccount: B, mint: C, amount: "25" },
+        { tokenAccount: B, mint: C, amount: "7" },
+      ],
+    });
+  });
+
+  test("a stalled devnet does not hold up mainnet results", async () => {
+    stalled = ({ url }) => url.startsWith(DEVNET_URL);
+    await runUntil(
+      () => onlyRow().balances.mainnet.status === "loaded" && onlyRow().tokens.status === "loaded",
+    );
+    expect(onlyRow().balances.devnet.status).toBe("pending");
+  });
+
+  test("stalled token lookups do not hold up balances of wallets found later", async () => {
+    stalled = ({ method }) => method === "getTokenAccountsByOwner";
+    await runUntil(() => {
+      const rows = [...useAppStore.getState().rows.values()];
+      return rows.length === 2 && rows.every((row) => row.balances.mainnet.status === "loaded");
+    }, 2);
+    // More than one balance request proves the wallets were in separate batches.
+    expect(requests.filter((r) => r.method === "getMultipleAccounts").length).toBeGreaterThan(1);
   });
 
   test("abort stops the pipeline promptly and leaves cells pending, not errored", async () => {
-    hangRequests = true;
+    stalled = () => true;
     const controller = new AbortController();
 
     await withTempDir(async (dir) => {

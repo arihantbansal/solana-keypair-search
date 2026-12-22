@@ -43,9 +43,12 @@ export const PROGRAM_OWNERS: ReadonlySet<Address> = new Set<Address>([
  *   4      = Option tag for authority
  *   5..37  = authority pubkey
  *   37..   = ELF bytecode
+ *
+ * Filters start at the Option tag, not the pubkey: making a program immutable
+ * clears only the tag, so the old authority's bytes are still there.
  */
-export const PROGRAM_DATA_AUTHORITY_OFFSET = 13n;
-export const BUFFER_AUTHORITY_OFFSET = 5n;
+export const PROGRAM_DATA_AUTHORITY_OFFSET = 12n;
+export const BUFFER_AUTHORITY_OFFSET = 4n;
 
 /** Lamports per SOL. */
 export const LAMPORTS_PER_SOL = 1_000_000_000n;

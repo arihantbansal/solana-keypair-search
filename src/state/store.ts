@@ -1,7 +1,7 @@
 import { create } from "zustand/react";
 import { lamports } from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
-import type { Cluster } from "../rpc/clients.ts";
+import { ALL_CLUSTERS, type Cluster } from "../rpc/clients.ts";
 import type { ProgramRecord, BufferRecord } from "../rpc/programs.ts";
 import type { TokenRecord } from "../rpc/tokens.ts";
 import type { FocusRegion, LoadState, RowState, ScanProgressView, SortKey } from "./types.ts";
@@ -10,7 +10,7 @@ interface AppActions {
   readonly addOrMergeKeypair: (address: Address, path: string) => void;
   readonly setScanProgress: (progress: ScanProgressView) => void;
   readonly setBalance: (address: Address, cluster: Cluster, next: LoadState<Lamports>) => void;
-  readonly markProgramKeypair: (address: Address) => void;
+  readonly markProgram: (address: Address, cluster: Cluster) => void;
   readonly setTokens: (address: Address, next: LoadState<readonly TokenRecord[]>) => void;
   readonly setPrograms: (address: Address, next: LoadState<readonly ProgramRecord[]>) => void;
   readonly setBuffers: (address: Address, next: LoadState<readonly BufferRecord[]>) => void;
@@ -66,6 +66,27 @@ function reconcileCursor(state: AppState): Address | null {
   return visible[0]?.address ?? null;
 }
 
+/** Replace one row. Returns `state` itself when nothing changed, so nothing re-renders. */
+function updateRow(
+  state: AppState,
+  address: Address,
+  update: (row: RowState) => RowState,
+): Partial<AppState> {
+  const row = state.rows.get(address);
+  if (!row) {
+    return state;
+  }
+  const next = update(row);
+  if (next === row) {
+    return state;
+  }
+  const rows = new Map(state.rows).set(address, next);
+  if (state.cursorAddress !== null && isProgramKeypair(row) === isProgramKeypair(next)) {
+    return { rows };
+  }
+  return { rows, cursorAddress: reconcileCursor({ ...state, rows }) };
+}
+
 export const useAppStore = create<AppState>((set) => ({
   scan: INITIAL_SCAN,
   rows: new Map(),
@@ -91,7 +112,7 @@ export const useAppStore = create<AppState>((set) => ({
           next.set(address, {
             address,
             paths: [path],
-            isProgramKeypair: false,
+            programOn: [],
             balances: emptyBalances(),
             tokens: { status: "pending" },
             programs: { status: "pending" },
@@ -113,75 +134,40 @@ export const useAppStore = create<AppState>((set) => ({
     setScanProgress: (progress) => set({ scan: progress }),
 
     setBalance: (address, cluster, next) =>
-      set((state) => {
-        const row = state.rows.get(address);
-        if (!row) {
-          return state;
-        }
-        const updated: RowState = {
+      set((state) =>
+        updateRow(state, address, (row) => ({
           ...row,
-          balances: {
-            ...row.balances,
-            [cluster]: next,
-          },
-        };
-        const rows = new Map(state.rows);
-        rows.set(address, updated);
-        return { rows };
-      }),
+          balances: { ...row.balances, [cluster]: next },
+        })),
+      ),
 
-    markProgramKeypair: (address) =>
+    markProgram: (address, cluster) =>
       set((state) => {
-        const row = state.rows.get(address);
-        if (!row || row.isProgramKeypair) {
-          return state;
-        }
-        const rows = new Map(state.rows);
-        rows.set(address, { ...row, isProgramKeypair: true });
-        const cursorAddress = reconcileCursor({ ...state, rows });
+        const update = updateRow(state, address, (row) =>
+          row.programOn.includes(cluster)
+            ? row
+            : { ...row, programOn: [...row.programOn, cluster] },
+        );
         // Hiding a row must also deselect it — a hidden row that stays in
         // `selection` would still be copied by Enter even though the user
         // can no longer see it's selected.
-        if (!state.selection.has(address)) {
-          return { rows, cursorAddress };
+        const row = update.rows?.get(address);
+        if (row === undefined || !isProgramKeypair(row) || !state.selection.has(address)) {
+          return update;
         }
         const selection = new Set(state.selection);
         selection.delete(address);
-        return { rows, cursorAddress, selection };
+        return { ...update, selection };
       }),
 
     setTokens: (address, next) =>
-      set((state) => {
-        const row = state.rows.get(address);
-        if (!row) {
-          return state;
-        }
-        const rows = new Map(state.rows);
-        rows.set(address, { ...row, tokens: next });
-        return { rows };
-      }),
+      set((state) => updateRow(state, address, (row) => ({ ...row, tokens: next }))),
 
     setPrograms: (address, next) =>
-      set((state) => {
-        const row = state.rows.get(address);
-        if (!row) {
-          return state;
-        }
-        const rows = new Map(state.rows);
-        rows.set(address, { ...row, programs: next });
-        return { rows };
-      }),
+      set((state) => updateRow(state, address, (row) => ({ ...row, programs: next }))),
 
     setBuffers: (address, next) =>
-      set((state) => {
-        const row = state.rows.get(address);
-        if (!row) {
-          return state;
-        }
-        const rows = new Map(state.rows);
-        rows.set(address, { ...row, buffers: next });
-        return { rows };
-      }),
+      set((state) => updateRow(state, address, (row) => ({ ...row, buffers: next }))),
 
     toggleSelection: (address) =>
       set((state) => {
@@ -256,7 +242,7 @@ interface SelectVisibleCache {
 let visibleCache: SelectVisibleCache | null = null;
 
 function computeVisibleRows(state: AppState): readonly RowState[] {
-  const all = Array.from(state.rows.values()).filter((r) => !r.isProgramKeypair);
+  const all = Array.from(state.rows.values()).filter((r) => !isProgramKeypair(r));
   const sorted = all.toSorted((a, b) => compareRows(a, b, state.sortKey));
   if (state.sortDescending) {
     sorted.reverse();
@@ -332,6 +318,26 @@ export function bufferRent(buffers: RowState["buffers"]): LoadState<Lamports> {
 function lookups(row: RowState) {
   const { mainnet, devnet, testnet } = row.balances;
   return [mainnet, devnet, testnet, row.tokens, row.programs, row.buffers];
+}
+
+function holdsAny<T>(state: LoadState<readonly T[]>): boolean {
+  return state.status === "loaded" && state.value.length > 0;
+}
+
+/**
+ * A program's own keypair is not a wallet, so it is hidden — but only while it
+ * is known to hold nothing else. The same key can be a program on devnet and a
+ * funded wallet on mainnet, and hiding that would lose money.
+ */
+export function isProgramKeypair(row: RowState): boolean {
+  if (row.programOn.length === 0 || hasFailedLookup(row)) {
+    return false;
+  }
+  const hasSol = ALL_CLUSTERS.some((cluster) => {
+    const balance = row.balances[cluster];
+    return !row.programOn.includes(cluster) && balance.status === "loaded" && balance.value > 0n;
+  });
+  return !hasSol && !holdsAny(row.tokens) && !holdsAny(row.programs) && !holdsAny(row.buffers);
 }
 
 export function hasPendingLookup(row: RowState): boolean {

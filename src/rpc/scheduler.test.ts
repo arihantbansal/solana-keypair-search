@@ -64,14 +64,21 @@ describe("createRequestScheduler", () => {
     expect((limited.starts[1] ?? 0) - began).toBeGreaterThanOrEqual(190);
   });
 
-  test("times out a stalled request instead of waiting forever", async () => {
-    const schedule = createRequestScheduler(never, { intervalMs: 0, timeoutMs: 20 });
-    const stalled = schedule(
-      (signal) =>
-        new Promise((_resolve, reject) => {
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-        }),
-    );
-    await expect(stalled).rejects.toThrow("timed out");
+  test("times out a stalled request and tries again", async () => {
+    const schedule = createRequestScheduler(never, {
+      intervalMs: 0,
+      retryDelaysMs: [0],
+      timeoutMs: 20,
+    });
+    let attempts = 0;
+    const result = await schedule((signal) => {
+      attempts += 1;
+      return attempts > 1
+        ? Promise.resolve("ok")
+        : new Promise<string>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+    });
+    expect(result).toBe("ok");
   });
 });

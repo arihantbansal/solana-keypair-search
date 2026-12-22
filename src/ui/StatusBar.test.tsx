@@ -41,7 +41,7 @@ describe("StatusBar", () => {
     actions.addOrMergeKeypair(A, "/a.json");
     actions.addOrMergeKeypair(A, "/copy-of-a.json");
     actions.addOrMergeKeypair(B, "/program.json");
-    actions.markProgramKeypair(B);
+    actions.markProgram(B, "mainnet");
 
     const frame = await renderStatusBar();
     expect(frame).toContain("1 wallet ·");

@@ -10,7 +10,7 @@ No API key needed. Runs as a terminal UI, or prints JSON for scripts.
 - Recursive filesystem scan for Solana CLI keypair files (`[u8; 64]` JSON arrays).
 - SOL balances on mainnet, devnet, and testnet.
 - SPL Token and Token-2022 holdings, upgradeable programs, and deploy buffers on mainnet.
-- Program keypairs are counted but hidden, so they do not clutter the wallet list.
+- Keypairs of deployed programs are counted but hidden, unless they hold anything else.
 - Never writes to disk and never sends a secret key anywhere.
 
 Not covered: stake accounts, tokens on devnet or testnet, seed phrases, and base58
@@ -37,7 +37,7 @@ bun run dev [ROOT...] [OPTIONS]
 Scans `~/.config/solana` and the current directory by default.
 
 ```bash
-# Default scan: ~/.config/solana + cwd, balances only
+# Default scan: ~/.config/solana + cwd
 bun run dev
 
 # Scan specific directories

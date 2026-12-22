@@ -1,7 +1,7 @@
 {
   "name": "solana-keypair-search",
   "version": "0.1.0",
-  "description": "TUI to scan your filesystem for Solana keypairs and inspect their balances, deployed programs, and reclaimable buffers.",
+  "description": "TUI to scan your filesystem for Solana keypairs and inspect their balances, tokens, deployed programs, and reclaimable buffers.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -41,12 +41,12 @@
   "devDependencies": {
     "@types/bun": "1.4.0",
     "@types/react": "19.2.18",
-    "oxfmt": "0.64.0",
+    "oxfmt": "0.82.0",
     "oxlint": "1.79.0",
     "typescript": "7.0.2"
   },
   "overrides": {
-    "ws": "8.21.2",
-    "shell-quote": "1.10.0"
+    "ws": "8.23.1",
+    "shell-quote": "1.12.0"
   }
 }

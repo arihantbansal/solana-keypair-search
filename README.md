@@ -1,21 +1,20 @@
 # solana-keypair-search
 
-A terminal UI that searches your filesystem for forgotten Solana keypairs and shows
-their balances across mainnet, devnet, and testnet, along with deployed programs and
-reclaimable rent.
+Finds forgotten Solana keypairs on your disk and shows what each one still holds: SOL,
+tokens, deployed programs, and rent stuck in abandoned deploy buffers.
 
-Useful for finding old wallets you forgot about, auditing which keys you have lying
-around, and reclaiming SOL from buffer accounts and closeable program deployments.
+No API key needed. Runs as a terminal UI, or prints JSON for scripts.
 
 ## Features
 
 - Recursive filesystem scan for Solana CLI keypair files (`[u8; 64]` JSON arrays).
-- Streaming RPC fan-out: balances on mainnet, devnet, and testnet in parallel.
-- Lists deployed programs and orphaned buffer accounts authored by each wallet,
-  with total reclaimable lamports per row.
-- Sortable, multi-selectable, identity-anchored cursor that survives sort changes.
-- Skips accounts owned by BPF loaders so program keypairs do not clutter the wallet view.
-- Validated keypair bytes are zeroed in memory immediately after the public key is derived.
+- SOL balances on mainnet, devnet, and testnet.
+- SPL Token and Token-2022 holdings, upgradeable programs, and deploy buffers on mainnet.
+- Program keypairs are counted but hidden, so they do not clutter the wallet list.
+- Never writes to disk and never sends a secret key anywhere.
+
+Not covered: stake accounts, tokens on devnet or testnet, seed phrases, and base58
+private keys. A wallet that shows zero here can still have SOL staked.
 
 ## Requirements
 
@@ -46,18 +45,34 @@ bun run dev ~/projects ~/backup
 
 # Scan only mainnet
 bun run dev --networks mainnet
+
+# Addresses of wallets holding mainnet SOL, as plain text
+bun run --silent dev ~/projects --json | jq -r '.wallets[] | select((.lamports.mainnet | numbers) > 0) | .address'
 ```
 
-Public mainnet rejects `getProgramAccounts` against the BPF loader, so the program
-and buffer columns are disabled unless you supply a permissive endpoint via
-`HELIUS_API_KEY` or `SOLANA_MAINNET_RPC_URL`.
+The public mainnet RPC allows about 10 requests per method every 10 seconds, so expect
+roughly 3 seconds per wallet for tokens, programs, and buffers. SOL balances are batched
+and arrive first. Set `HELIUS_API_KEY` or `SOLANA_MAINNET_RPC_URL` to go faster.
+
+### Reclaiming buffer rent
+
+The `rent` column is SOL locked in deploy buffers, usually left behind by failed or
+abandoned deploys. To close every buffer a wallet owns and get the SOL back:
+
+```bash
+solana program close --buffers --keypair <KEYPAIR_FILE> --url mainnet-beta
+```
+
+Rent held by deployed programs is listed as `locked` and left out of that total, because
+closing a program takes it down permanently.
 
 ## Options
 
 | Flag | Description |
 | --- | --- |
 | `ROOT...` | Directories to scan. Defaults to `~/.config/solana` plus the current directory; supplying any ROOT replaces the default entirely. |
-| `--networks <LIST>` | Comma-separated subset of `mainnet,devnet,testnet`. Defaults to all three. Program and buffer queries run against mainnet only and are skipped when mainnet is excluded. |
+| `--networks <LIST>` | Comma-separated subset of `mainnet,devnet,testnet`. Defaults to all three. Token, program, and buffer lookups run on mainnet only and are skipped when mainnet is excluded. |
+| `--json` | Print results as JSON and exit. Implied when stdout is not a terminal. Exits 1 if any lookup failed. |
 | `-h`, `--help` | Print usage and exit. |
 
 Copy `.env.example` to `.env` and set `HELIUS_API_KEY` for Helius authentication,
@@ -77,7 +92,7 @@ automatically, and `.env` is ignored by Git.
 | `b` | Copy buffer addresses for the current row |
 | `Esc` | Clear selection |
 | `Tab` | Switch focus between list and detail panes |
-| `1`-`6` | Sort by address, mainnet, devnet, testnet, programs, buffers |
+| `1`-`7` | Sort by address, mainnet, tokens, devnet, testnet, programs, buffer rent |
 | `q` | Quit |
 | `Ctrl-C` | Quit |
 
@@ -93,9 +108,9 @@ emulators (iTerm2, Alacritty, Kitty, WezTerm, recent xterm).
 2. Surviving candidates are parsed in a 32-wide pool. Each parse validates the
    shape, derives the public key, and zeroes the secret buffer.
 3. Discovered addresses stream into a backpressured pipeline: balances are
-   fetched in batches of 50 via `getMultipleAccounts`; loader-account queries
-   share a paced queue with bounded retries, and program IDs are resolved with
-   targeted queries instead of downloading a global program index.
+   fetched in batches of 50 via `getMultipleAccounts`, then each wallet's
+   tokens, programs, and buffers are looked up. Each RPC method has its own
+   paced queue that waits out rate limits (`Retry-After`) and retries.
 4. The Zustand store models every cell as a pending, loaded, skipped, or error
    union. The UI subscribes to a memoized selector that recomputes only when
    the underlying row map, sort key, or sort direction changes.

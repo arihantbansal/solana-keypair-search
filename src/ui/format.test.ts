@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lamports } from "@solana/kit";
-import {
-  formatBalanceCell,
-  formatCountCell,
-  formatReclaimableCell,
-  formatSol,
-  shortAddress,
-} from "./format.ts";
+import { formatBalanceCell, formatCountCell, formatSol, shortAddress } from "./format.ts";
 
 describe("formatSol", () => {
   test("0 lamports renders as '0' (no fractional)", () => {
@@ -88,32 +81,6 @@ describe("formatCountCell", () => {
 
   test("error", () => {
     expect(formatCountCell({ status: "error", message: "x" })).toBe("err");
-  });
-});
-
-describe("formatReclaimableCell", () => {
-  test("pending renders as loading dots", () => {
-    expect(formatReclaimableCell({ status: "pending" })).toBe("···");
-  });
-
-  test("unavailable renders as a dash", () => {
-    expect(formatReclaimableCell({ status: "unavailable" })).toBe("—");
-  });
-
-  test("partial is prefixed with a lower-bound marker", () => {
-    expect(formatReclaimableCell({ status: "partial", value: lamports(1_500_000_000n) })).toBe(
-      "≥1.5",
-    );
-  });
-
-  test("complete zero renders as a dash", () => {
-    expect(formatReclaimableCell({ status: "complete", value: lamports(0n) })).toBe("0");
-  });
-
-  test("complete non-zero renders the exact sum", () => {
-    expect(formatReclaimableCell({ status: "complete", value: lamports(2_000_000_000n) })).toBe(
-      "2",
-    );
   });
 });
 

@@ -1,23 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  createSolanaRpc,
-  lamports,
-  SolanaError,
-  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
-} from "@solana/kit";
+import { createSolanaRpc, lamports } from "@solana/kit";
 import type { Address } from "@solana/kit";
 import { A, B, C } from "../testkit.ts";
 import { BPF_LOADER_UPGRADEABLE } from "./constants.ts";
 import {
   createProgramAddressResolver,
-  createProgramRequestScheduler,
   fetchBuffersByAuthority,
   fetchProgramsByAuthority,
 } from "./programs.ts";
-import type { ProgramRequestScheduler } from "./programs.ts";
+import type { RequestScheduler } from "./scheduler.ts";
 
 const RPC_URL = "http://programs.test";
-const immediate: ProgramRequestScheduler = (request) => request();
+const immediate: RequestScheduler = (request) => request(new AbortController().signal);
 
 interface RpcRequest {
   readonly id: unknown;
@@ -107,7 +101,6 @@ describe("loader account queries", () => {
       A,
       async (programDataAddress) => (programDataAddress === C ? B : null),
       immediate,
-      new AbortController().signal,
     );
 
     expect(records).toEqual([
@@ -134,12 +127,7 @@ describe("loader account queries", () => {
 
   test("Buffer query filters by variant and authority", async () => {
     results.push([account(B, "", 456, 37)]);
-    const records = await fetchBuffersByAuthority(
-      createSolanaRpc(RPC_URL),
-      A,
-      immediate,
-      new AbortController().signal,
-    );
+    const records = await fetchBuffersByAuthority(createSolanaRpc(RPC_URL), A, immediate);
 
     expect(records).toEqual([{ bufferAddress: B, lamports: lamports(456n) }]);
     expect(requests[0]?.params).toEqual([
@@ -158,11 +146,7 @@ describe("loader account queries", () => {
 
   test("program resolver performs one cached, targeted lookup", async () => {
     results.push([account(B, "", 1, 36)]);
-    const resolver = createProgramAddressResolver(
-      createSolanaRpc(RPC_URL),
-      immediate,
-      new AbortController().signal,
-    );
+    const resolver = createProgramAddressResolver(createSolanaRpc(RPC_URL), immediate);
 
     expect(await Promise.all([resolver(C), resolver(C), resolver(C)])).toEqual([B, B, B]);
     expect(requests).toHaveLength(1);
@@ -179,45 +163,5 @@ describe("loader account queries", () => {
         ],
       },
     ]);
-  });
-
-  test("request scheduler retries transient failures without an unbounded loop", async () => {
-    let attempts = 0;
-    const scheduler = createProgramRequestScheduler(new AbortController().signal, {
-      intervalMs: 0,
-      retryDelaysMs: [0, 0],
-    });
-
-    const result = await scheduler(async () => {
-      attempts += 1;
-      if (attempts < 3) {
-        throw new TypeError("fetch failed");
-      }
-      return "ok";
-    });
-
-    expect(result).toBe("ok");
-    expect(attempts).toBe(3);
-  });
-
-  test("request scheduler retries HTTP rate limits", async () => {
-    let attempts = 0;
-    const scheduler = createProgramRequestScheduler(new AbortController().signal, {
-      intervalMs: 0,
-      retryDelaysMs: [0],
-    });
-
-    await scheduler(async () => {
-      attempts += 1;
-      if (attempts === 1) {
-        throw new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
-          headers: new Headers(),
-          message: "Too Many Requests",
-          statusCode: 429,
-        });
-      }
-    });
-
-    expect(attempts).toBe(2);
   });
 });

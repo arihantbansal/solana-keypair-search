@@ -52,7 +52,6 @@ export function numberedAddress(index: number): Address {
 export function resetStore(): void {
   const initial = useAppStore.getInitialState();
   useAppStore.setState({
-    rpc: initial.rpc,
     scan: initial.scan,
     rows: new Map(),
     selection: new Set(),

@@ -1,37 +1,44 @@
 import React from "react";
-import { useAppStore } from "../state/store.ts";
+import {
+  hasFailedLookup,
+  hasPendingLookup,
+  selectVisibleRows,
+  useAppStore,
+} from "../state/store.ts";
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
 
 /**
- * Top status strip: scan progress + selection count on the left, RPC
- * capability on the right. Recomputes only when scan, rpc, or selection
- * slices change.
+ * Top status strip: scan progress and selection on the left, RPC lookup
+ * progress on the right. Lookups outlast the scan by minutes on a rate-limited
+ * endpoint, so the user needs to see that work is still going on.
  */
 export function StatusBar({ width }: { readonly width: number }): React.ReactNode {
   const scan = useAppStore((s) => s.scan);
-  const rpc = useAppStore((s) => s.rpc);
-  const selectionSize = useAppStore((s) => s.selection.size);
+  const visible = useAppStore(selectVisibleRows);
+  const hidden = useAppStore((s) => s.rows.size) - visible.length;
+  const selected = useAppStore((s) => s.selection.size);
 
-  const compact = width < 108;
   const narrow = width < 64;
-  const scanText = narrow
-    ? `${scan.done ? "done" : "scan"} ${scan.filesSeen} files · ${scan.keypairsFound} keys`
-    : scan.done
-      ? `scanned ${scan.filesSeen} files · ${scan.keypairsFound} keypairs`
-      : `scanning… ${scan.filesSeen} files · ${scan.keypairsFound} keypairs`;
-  const selectionText = selectionSize > 0 ? ` · ${selectionSize} selected` : "";
+  const left = [
+    narrow
+      ? `${scan.done ? "done" : "scan"} ${scan.filesSeen} files`
+      : `${scan.done ? "scanned" : "scanning…"} ${plural(scan.filesSeen, "file")}`,
+    plural(visible.length, "wallet"),
+    ...(hidden > 0 && !narrow ? [`${plural(hidden, "program key")} hidden`] : []),
+    ...(selected > 0 ? [`${selected} selected`] : []),
+  ].join(" · ");
 
-  // Distinguish "mainnet deliberately excluded" from "no permissive
-  // endpoint" — telling a `--networks devnet` user to set HELIUS_API_KEY
-  // would be wrong on both counts.
-  const rpcText = compact
-    ? rpc.canQueryPrograms
-      ? "RPC programs"
-      : "RPC balances"
-    : rpc.canQueryPrograms
-      ? "RPC: programs ✓"
-      : rpc.clustersEnabled.has("mainnet")
-        ? "RPC: balances only (set HELIUS_API_KEY for programs/buffers)"
-        : "RPC: balances only (mainnet not selected)";
+  const loading = visible.filter(hasPendingLookup).length;
+  const failed = visible.filter(hasFailedLookup).length;
+  const [right, color] =
+    loading > 0
+      ? [`checking ${plural(loading, "wallet")}…`, "#ddaa55"]
+      : failed > 0
+        ? [`lookups failed for ${plural(failed, "wallet")}`, "#dd5555"]
+        : ["", "#88dd88"];
 
   return (
     <box
@@ -41,11 +48,8 @@ export function StatusBar({ width }: { readonly width: number }): React.ReactNod
       paddingRight={1}
       height={1}
     >
-      <text>
-        {scanText}
-        {selectionText}
-      </text>
-      {narrow ? null : <text fg={rpc.canQueryPrograms ? "#88dd88" : "#ddaa55"}>{rpcText}</text>}
+      <text>{left}</text>
+      {narrow ? null : <text fg={color}>{right}</text>}
     </box>
   );
 }

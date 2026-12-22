@@ -30,7 +30,6 @@ describe("runScan", () => {
       const expected = await createKeyPairSignerFromBytes(new Uint8Array(KNOWN_GOOD));
       expect(found.map((k) => k.address)).toEqual([expected.address]);
       expect(progress.at(-1)?.done).toBe(true);
-      expect(progress.at(-1)?.keypairsFound).toBe(1);
     });
   });
 

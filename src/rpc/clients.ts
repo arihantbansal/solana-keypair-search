@@ -10,12 +10,6 @@ export interface RpcEndpoints {
   readonly testnet: string;
 }
 
-export interface ResolvedEndpoints {
-  readonly endpoints: RpcEndpoints;
-  /** Whether the mainnet endpoint is permissive enough to call getProgramAccounts on the loader. */
-  readonly canQueryPrograms: boolean;
-}
-
 const DEFAULT_PUBLIC: RpcEndpoints = {
   mainnet: "https://api.mainnet-beta.solana.com",
   devnet: "https://api.devnet.solana.com",
@@ -27,17 +21,13 @@ const DEFAULT_PUBLIC: RpcEndpoints = {
  *   1. Explicit per-cluster environment overrides.
  *   2. Helius API key (sets mainnet to Helius, leaves devnet/testnet on public).
  *   3. Public RPCs.
- *
- * `canQueryPrograms` is true only when mainnet is on a permissive endpoint
- * (Helius or a configured custom URL), since public mainnet rejects
- * `getProgramAccounts` on the BPF loader.
  */
 export function resolveEndpoints(opts: {
   heliusApiKey?: string | undefined;
   mainnetUrl?: string | undefined;
   devnetUrl?: string | undefined;
   testnetUrl?: string | undefined;
-}): ResolvedEndpoints {
+}): RpcEndpoints {
   const helius = opts.heliusApiKey?.trim();
   const heliusMainnet = helius
     ? `https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(helius)}`
@@ -56,12 +46,7 @@ export function resolveEndpoints(opts: {
     "SOLANA_TESTNET_RPC_URL",
   );
 
-  const canQueryPrograms = Boolean(opts.mainnetUrl?.trim() || heliusMainnet);
-
-  return {
-    endpoints: { mainnet, devnet, testnet },
-    canQueryPrograms,
-  };
+  return { mainnet, devnet, testnet };
 }
 
 function validateRpcUrl(value: string, name: string): string {

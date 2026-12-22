@@ -8,17 +8,18 @@ import { DetailPanel } from "./DetailPanel.tsx";
 import type { SortKey } from "../state/types.ts";
 
 /** At or above this width, list and detail render side by side. */
-const SPLIT_MIN_WIDTH = 108;
+const SPLIT_MIN_WIDTH = 120;
 /** Below this width the list drops its devnet/testnet columns. */
-const COMPACT_COLUMNS_WIDTH = 64;
+const COMPACT_COLUMNS_WIDTH = 78;
 /** Below this width the list keeps only address, mainnet, and reclaimable rent. */
-const NARROW_COLUMNS_WIDTH = 48;
+const NARROW_COLUMNS_WIDTH = 58;
 const MIN_TERMINAL_WIDTH = 40;
 const MIN_TERMINAL_HEIGHT = 8;
 const COPY_NOTICE_MS = 1_500;
 const SORT_KEYS = [
   "address",
   "mainnet",
+  "tokens",
   "devnet",
   "testnet",
   "programs",
@@ -39,7 +40,7 @@ const SORT_KEYS = [
  * constructed with `exitOnCtrlC: false` precisely so ctrl-c arrives here
  * as a keypress and shares this path instead of bypassing cancellation.
  *
- * Layout is responsive: at ≥108 columns list and detail sit side by side;
+ * Layout is responsive: at ≥120 columns list and detail sit side by side;
  * below that only the focused pane renders and tab swaps between them;
  * narrow layouts progressively remove secondary columns and shorten chrome.
  */

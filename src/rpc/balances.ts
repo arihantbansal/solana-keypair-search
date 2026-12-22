@@ -2,6 +2,7 @@ import { lamports } from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
 import type { SolanaRpc } from "./clients.ts";
 import { SYSTEM_PROGRAM } from "./constants.ts";
+import type { RequestScheduler } from "./scheduler.ts";
 
 const BATCH_SIZE = 100;
 
@@ -21,7 +22,7 @@ export interface AccountSnapshot {
 export async function fetchAccountSnapshots(
   rpc: SolanaRpc,
   addresses: readonly Address[],
-  signal: AbortSignal,
+  schedule: RequestScheduler,
 ): Promise<Map<Address, AccountSnapshot>> {
   const result = new Map<Address, AccountSnapshot>();
   if (addresses.length === 0) {
@@ -29,18 +30,17 @@ export async function fetchAccountSnapshots(
   }
 
   for (let start = 0; start < addresses.length; start += BATCH_SIZE) {
-    if (signal.aborted) {
-      break;
-    }
     const chunk = addresses.slice(start, start + BATCH_SIZE);
-    const response = await rpc
-      .getMultipleAccounts(chunk, {
-        encoding: "base64",
-        commitment: "confirmed",
-        // dataSlice of length 0 means "don't ship the data, only the metadata".
-        dataSlice: { offset: 0, length: 0 },
-      })
-      .send({ abortSignal: signal });
+    const response = await schedule((signal) =>
+      rpc
+        .getMultipleAccounts(chunk, {
+          encoding: "base64",
+          commitment: "confirmed",
+          // dataSlice of length 0 means "don't ship the data, only the metadata".
+          dataSlice: { offset: 0, length: 0 },
+        })
+        .send({ abortSignal: signal }),
+    );
 
     response.value.forEach((account, idx) => {
       const addr = chunk[idx];

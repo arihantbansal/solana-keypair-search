@@ -1,7 +1,7 @@
 import React from "react";
 import type { Lamports } from "@solana/kit";
-import { useAppStore, selectCursorRow, reclaimableTotal } from "../state/store.ts";
-import type { LoadState, ReclaimableTotal, RowState } from "../state/types.ts";
+import { useAppStore, selectCursorRow, bufferRent } from "../state/store.ts";
+import type { LoadState, RowState } from "../state/types.ts";
 import { formatBalanceCell, formatSol } from "./format.ts";
 
 /**
@@ -49,7 +49,9 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
 
       <text>files</text>
       {row.paths.map((path) => (
-        <text key={path}>• {path}</text>
+        <text key={path} wrapMode="char">
+          • {path}
+        </text>
       ))}
 
       <Spacer />
@@ -59,14 +61,22 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
       <BalanceLine label="testnet" state={row.balances.testnet} />
 
       <Spacer />
+      <text>tokens</text>
+      <RecordListView
+        state={row.tokens}
+        itemKey={(t) => t.tokenAccount}
+        renderItem={(t) => [t.mint, t.amount]}
+      />
+
+      <Spacer />
       <text>programs</text>
       <RecordListView
         state={row.programs}
         itemKey={(p) => p.programDataAddress}
         renderItem={(p) =>
           p.programAddress === null
-            ? ["unresolved", `data ${p.programDataAddress}`, `${formatSol(p.lamports)} ◎`]
-            : [p.programAddress, `${formatSol(p.lamports)} ◎`]
+            ? ["unresolved", `data ${p.programDataAddress}`, `${formatSol(p.lamports)} ◎ locked`]
+            : [p.programAddress, `${formatSol(p.lamports)} ◎ locked`]
         }
       />
 
@@ -79,27 +89,9 @@ function RowDetail({ row }: { readonly row: RowState }): React.ReactNode {
       />
 
       <Spacer />
-      <ReclaimableLine total={reclaimableTotal(row)} />
+      <text fg="#dddd55">reclaimable: {formatBalanceCell(bufferRent(row.buffers))} ◎</text>
     </box>
   );
-}
-
-/**
- * The reclaimable total is only stated as a fact when both sources loaded.
- * A partial sum is marked as a lower bound; anything else admits we don't
- * know yet — a wrong "final" number is how rent gets left behind.
- */
-function ReclaimableLine({ total }: { readonly total: ReclaimableTotal }): React.ReactNode {
-  switch (total.status) {
-    case "pending":
-      return <text>reclaimable: loading…</text>;
-    case "unavailable":
-      return <text>reclaimable: —</text>;
-    case "partial":
-      return <text fg="#dddd55">reclaimable: ≥{formatSol(total.value)} ◎ (partial)</text>;
-    case "complete":
-      return <text fg="#dddd55">reclaimable: {formatSol(total.value)} ◎</text>;
-  }
 }
 
 function BalanceLine({
@@ -154,7 +146,7 @@ function RecordListView<T>({
             return (
               <box key={key} flexDirection="column">
                 {renderItem(item).map((line, index) => (
-                  <text key={`${key}:${index}`}>
+                  <text key={`${key}:${index}`} wrapMode="char">
                     {index === 0 ? "• " : "  "}
                     {line}
                   </text>

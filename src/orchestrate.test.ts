@@ -8,7 +8,7 @@ import { createClients, type Cluster, type RpcClients } from "./rpc/clients.ts";
 import { BPF_LOADER_UPGRADEABLE } from "./rpc/constants.ts";
 import { selectVisibleRows, useAppStore } from "./state/store.ts";
 import type { RowState } from "./state/types.ts";
-import { KNOWN_GOOD, resetStore, withTempDir } from "./testkit.ts";
+import { B, C, KNOWN_GOOD, resetStore, withTempDir } from "./testkit.ts";
 
 const MAINNET_URL = "http://mainnet.test";
 const DEVNET_URL = "http://devnet.test";
@@ -39,7 +39,12 @@ interface MockAccountResponse {
   readonly value: readonly (MockAccount | null)[];
 }
 
-type MockRpcResult = MockAccountResponse | readonly never[] | null;
+interface MockTokenResponse {
+  readonly context: { readonly slot: number; readonly apiVersion: string };
+  readonly value: readonly object[];
+}
+
+type MockRpcResult = MockAccountResponse | MockTokenResponse | readonly never[] | null;
 
 function parseRpcRequest(raw: string): ParsedRpcRequest | null {
   const parsed: unknown = JSON.parse(raw);
@@ -80,6 +85,21 @@ function resultFor(request: ParsedRpcRequest): MockRpcResult {
       value: Array.from({ length: count }, () => account),
     };
   }
+  if (request.method === "getTokenAccountsByOwner") {
+    return {
+      context: { slot: 1, apiVersion: "1.18.0" },
+      value: tokenAmounts.map((amount) => ({
+        pubkey: B,
+        account: {
+          data: {
+            parsed: {
+              info: { mint: C, tokenAmount: { amount, decimals: 0, uiAmountString: amount } },
+            },
+          },
+        },
+      })),
+    };
+  }
   if (request.method === "getProgramAccounts") {
     return [];
   }
@@ -96,12 +116,14 @@ function resultFor(request: ParsedRpcRequest): MockRpcResult {
 const requests: RecordedRequest[] = [];
 let hangRequests = false;
 let accountOwner: Address | null = null;
+let tokenAmounts: readonly string[] = [];
 let clients: RpcClients;
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   requests.length = 0;
   hangRequests = false;
   accountOwner = null;
+  tokenAmounts = [];
   resetStore();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -158,7 +180,6 @@ describe("runPipeline", () => {
         roots: [dir],
         clients,
         clustersEnabled: new Set<Cluster>(["devnet"]),
-        canQueryPrograms: true,
         signal: new AbortController().signal,
       });
     });
@@ -168,6 +189,7 @@ describe("runPipeline", () => {
     expect(urls).toContain(DEVNET_URL);
 
     const row = onlyRow();
+    expect(row.tokens).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.programs).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.buffers).toEqual({ status: "skipped", reason: "mainnet disabled" });
     expect(row.balances.mainnet).toEqual({ status: "skipped", reason: "mainnet disabled" });
@@ -182,7 +204,6 @@ describe("runPipeline", () => {
         roots: [dir],
         clients,
         clustersEnabled: new Set<Cluster>(["devnet"]),
-        canQueryPrograms: false,
         signal: new AbortController().signal,
       });
     });
@@ -199,7 +220,6 @@ describe("runPipeline", () => {
         roots: [dir],
         clients,
         clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
-        canQueryPrograms: true,
         signal: new AbortController().signal,
       });
     });
@@ -214,46 +234,21 @@ describe("runPipeline", () => {
     expect(row.balances.mainnet).toEqual({ status: "loaded", value: lamports(0n) });
   });
 
-  test("programs not permitted: skipped with the Helius reason, no getProgramAccounts", async () => {
+  test("token holdings from both token programs are reported, empty accounts are not", async () => {
+    tokenAmounts = ["2500000", "0"];
     await withTempDir(async (dir) => {
       writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
       await runPipeline({
         roots: [dir],
         clients,
-        clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
-        canQueryPrograms: false,
+        clustersEnabled: new Set<Cluster>(["mainnet"]),
         signal: new AbortController().signal,
       });
     });
 
-    expect(requests.some((r) => r.method === "getProgramAccounts")).toBe(false);
-
-    const row = onlyRow();
-    expect(row.programs).toEqual({
-      status: "skipped",
-      reason: "set HELIUS_API_KEY to enable",
-    });
-    expect(row.buffers).toEqual({
-      status: "skipped",
-      reason: "set HELIUS_API_KEY to enable",
-    });
-  });
-
-  test("mainnet disabled without a key: skip reason names mainnet, not Helius", async () => {
-    await withTempDir(async (dir) => {
-      writeFileSync(join(dir, "keypair.json"), JSON.stringify(KNOWN_GOOD));
-      await runPipeline({
-        roots: [dir],
-        clients,
-        clustersEnabled: new Set<Cluster>(["devnet"]),
-        canQueryPrograms: false,
-        signal: new AbortController().signal,
-      });
-    });
-
-    const row = onlyRow();
-    expect(row.programs).toEqual({ status: "skipped", reason: "mainnet disabled" });
-    expect(row.buffers).toEqual({ status: "skipped", reason: "mainnet disabled" });
+    // The mock returns the same two accounts for each of the two programs.
+    const held = { tokenAccount: B, mint: C, amount: "2500000" };
+    expect(onlyRow().tokens).toEqual({ status: "loaded", value: [held, held] });
   });
 
   test("abort stops the pipeline promptly and leaves cells pending, not errored", async () => {
@@ -266,7 +261,6 @@ describe("runPipeline", () => {
         roots: [dir],
         clients,
         clustersEnabled: new Set<Cluster>(["mainnet"]),
-        canQueryPrograms: true,
         signal: controller.signal,
       });
 

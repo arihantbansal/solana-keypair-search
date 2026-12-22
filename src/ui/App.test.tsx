@@ -157,7 +157,7 @@ describe("App", () => {
   });
 
   test("uses a final empty state after scanning completes", async () => {
-    useAppStore.getState().actions.setScanProgress({ filesSeen: 8, keypairsFound: 0, done: true });
+    useAppStore.getState().actions.setScanProgress({ filesSeen: 8, done: true });
     const s = await renderApp(noop, 80, 24);
     const frame = s.captureCharFrame();
     expect(frame).toContain("no keypairs found");

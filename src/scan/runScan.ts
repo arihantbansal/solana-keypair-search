@@ -9,7 +9,6 @@ import { parseKeypairFile, type ParsedKeypair } from "./parseKeypair.ts";
 const PARSE_CONCURRENCY = 32;
 
 export interface ScanProgress extends WalkerProgress {
-  readonly keypairsFound: number;
   readonly done: boolean;
 }
 
@@ -22,9 +21,6 @@ export interface ScanCallbacks {
  * Run a full scan: walk the roots, parse candidates in a bounded pool,
  * stream keypairs and progress updates to the caller.
  *
- * The walker's progress reflects filesystem traversal. We layer
- * `keypairsFound` on top so the UI can show "scanned X files, Y keypairs".
- *
  * Aborting `signal` stops the walk at the next candidate; parses already in
  * flight are allowed to finish (they're ~1ms each) but their results are
  * discarded.
@@ -35,14 +31,9 @@ export async function runScan(
   signal: AbortSignal,
 ): Promise<void> {
   let walkerProgress: WalkerProgress = { filesSeen: 0 };
-  let keypairsFound = 0;
 
   const emit = (done: boolean): void => {
-    callbacks.onProgress({
-      ...walkerProgress,
-      keypairsFound,
-      done,
-    });
+    callbacks.onProgress({ ...walkerProgress, done });
   };
 
   const inFlight = new Set<Promise<void>>();
@@ -51,9 +42,7 @@ export async function runScan(
     const task = (async (): Promise<void> => {
       const result = await parseKeypairFile(candidate.path);
       if (result !== null && !signal.aborted) {
-        keypairsFound += 1;
         callbacks.onKeypair(result);
-        emit(false);
       }
     })();
     const wrapped = task.finally(() => {

@@ -49,7 +49,7 @@ async function renderDetail(height = 30, width = 42): Promise<TestRendererSetup>
 describe("DetailPanel reclaimable line", () => {
   test("pending sources render as loading", async () => {
     const s = await renderDetail();
-    expect(s.captureCharFrame()).toContain("reclaimable: loading…");
+    expect(s.captureCharFrame()).toContain("reclaimable: ···");
   });
 
   test("skipped sources render as unavailable, not zero", async () => {
@@ -61,16 +61,7 @@ describe("DetailPanel reclaimable line", () => {
     expect(s.captureCharFrame()).toContain("reclaimable: —");
   });
 
-  test("a partial total is marked as a lower bound", async () => {
-    const { actions } = useAppStore.getState();
-    actions.setPrograms(A, { status: "loaded", value: [program(0, 1_000_000_000n)] });
-    actions.setBuffers(A, { status: "skipped", reason: "mainnet disabled" });
-
-    const s = await renderDetail();
-    expect(s.captureCharFrame()).toContain("reclaimable: ≥1 ◎ (partial)");
-  });
-
-  test("a complete total carries no lower-bound marker", async () => {
+  test("live programs are not counted as reclaimable", async () => {
     const { actions } = useAppStore.getState();
     actions.setPrograms(A, { status: "loaded", value: [program(0, 1_000_000_000n)] });
     actions.setBuffers(A, {
@@ -78,10 +69,21 @@ describe("DetailPanel reclaimable line", () => {
       value: [{ bufferAddress: numberedAddress(2), lamports: lamports(500_000_000n) }],
     });
 
-    const s = await renderDetail();
+    const s = await renderDetail(40);
     const frame = s.captureCharFrame();
-    expect(frame).toContain("reclaimable: 1.5 ◎");
-    expect(frame).not.toContain("≥");
+    expect(frame).toContain("1 ◎ locked");
+    expect(frame).toContain("reclaimable: 0.5 ◎");
+  });
+
+  test("shows token holdings by mint and amount", async () => {
+    useAppStore.getState().actions.setTokens(A, {
+      status: "loaded",
+      value: [{ tokenAccount: numberedAddress(3), mint: B, amount: "12.5" }],
+    });
+
+    const frame = (await renderDetail(40, 80)).captureCharFrame();
+    expect(frame).toContain(B);
+    expect(frame).toContain("12.5");
   });
 
   test("unresolved program addresses are not substituted", async () => {

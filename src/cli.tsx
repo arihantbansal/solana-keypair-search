@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { App } from "./ui/App.tsx";
-import { useAppStore } from "./state/store.ts";
+import { hasFailedLookup, selectVisibleRows, useAppStore } from "./state/store.ts";
 import { createClients, resolveEndpoints } from "./rpc/clients.ts";
-import type { Cluster } from "./rpc/clients.ts";
+import type { Cluster, RpcEndpoints } from "./rpc/clients.ts";
 import { parseClusters } from "./rpc/clusters.ts";
 import { findInaccessibleRoots } from "./scan/walker.ts";
 import { runPipeline } from "./orchestrate.ts";
+import { renderJsonReport } from "./report.ts";
 
 interface CliOptions {
   readonly roots: readonly string[];
@@ -17,6 +18,8 @@ interface CliOptions {
   readonly explicitRoots: boolean;
   readonly heliusKey: string | undefined;
   readonly clusters: ReadonlySet<Cluster>;
+  /** Print JSON and exit instead of opening the TUI. */
+  readonly json: boolean;
   readonly mainnetUrl: string | undefined;
   readonly devnetUrl: string | undefined;
   readonly testnetUrl: string | undefined;
@@ -28,6 +31,7 @@ function parseCliOptions(): CliOptions {
     allowPositionals: true,
     options: {
       networks: { type: "string" },
+      json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -52,6 +56,8 @@ function parseCliOptions(): CliOptions {
     explicitRoots: positionals.length > 0,
     heliusKey: process.env["HELIUS_API_KEY"],
     clusters,
+    // Without a terminal the TUI would emit escape codes and never exit.
+    json: values.json === true || !process.stdout.isTTY,
     mainnetUrl: process.env["SOLANA_MAINNET_RPC_URL"],
     devnetUrl: process.env["SOLANA_DEVNET_RPC_URL"],
     testnetUrl: process.env["SOLANA_TESTNET_RPC_URL"],
@@ -70,12 +76,14 @@ ARGS:
 OPTIONS:
   --networks <LIST>      Comma-separated list of networks to query.
                          Choices: mainnet, devnet, testnet. Default: all.
-                         Program/buffer queries run on mainnet only and are
-                         skipped when mainnet is not listed.
+                         Token, program, and buffer lookups run on mainnet
+                         only and are skipped when mainnet is not listed.
+  --json                 Print results as JSON and exit. Implied when stdout is
+                         not a terminal. Exits 1 if any lookup failed.
   -h, --help             Print this help.
 
 ENVIRONMENT:
-  HELIUS_API_KEY         Enable program and buffer queries.
+  HELIUS_API_KEY         Use Helius for mainnet. Faster than the public RPC.
   SOLANA_MAINNET_RPC_URL Authenticated or default mainnet RPC endpoint.
   SOLANA_DEVNET_RPC_URL  Authenticated or default devnet RPC endpoint.
   SOLANA_TESTNET_RPC_URL Authenticated or default testnet RPC endpoint.
@@ -87,7 +95,7 @@ KEYS:
   f / p / b             copy current row's files / programs / buffers
   esc                   clear selection
   tab                   switch focus between list and detail
-  1-6                   sort by column (address/mainnet/devnet/testnet/programs/buffers)
+  1-7                   sort by address/mainnet/tokens/devnet/testnet/programs/buffer rent
   q / ctrl-c            quit
 `);
 }
@@ -97,10 +105,10 @@ async function main(): Promise<void> {
   // async starts: an uncaught throw inside an async main becomes an
   // unhandled rejection, which prints a stack trace and exits with code 0.
   let options: CliOptions;
-  let resolvedEndpoints: ReturnType<typeof resolveEndpoints>;
+  let endpoints: RpcEndpoints;
   try {
     options = parseCliOptions();
-    resolvedEndpoints = resolveEndpoints({
+    endpoints = resolveEndpoints({
       heliusApiKey: options.heliusKey,
       mainnetUrl: options.mainnetUrl,
       devnetUrl: options.devnetUrl,
@@ -128,18 +136,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const { endpoints, canQueryPrograms } = resolvedEndpoints;
   const clients = createClients(endpoints);
-
-  // Program queries are mainnet-only (see runPipeline); the status bar must
-  // reflect the effective capability, not just endpoint permissiveness.
-  const programsEnabled = canQueryPrograms && options.clusters.has("mainnet");
-
-  // Seed the store with what we know before any data arrives.
-  useAppStore.getState().actions.initRpcStatus({
-    canQueryPrograms: programsEnabled,
-    clustersEnabled: options.clusters,
-  });
 
   // One shutdown path for every quit signal (q, ctrl-c keypress, SIGINT):
   // abort in-flight scan/RPC work, then destroy the renderer so the process
@@ -154,6 +151,22 @@ async function main(): Promise<void> {
   process.once("SIGINT", shutdown);
 
   try {
+    const pipeline = {
+      roots: options.roots,
+      clients,
+      clustersEnabled: options.clusters,
+      signal: quit.signal,
+    };
+    if (options.json) {
+      await runPipeline(pipeline);
+      if (quit.signal.aborted) {
+        process.exitCode = 130;
+        return;
+      }
+      printReport();
+      return;
+    }
+
     // exitOnCtrlC: false — ctrl-c is handled as a keypress in App so every
     // quit path goes through shutdown above.
     renderer = await createCliRenderer({ exitOnCtrlC: false });
@@ -162,13 +175,7 @@ async function main(): Promise<void> {
     // Pipeline runs alongside the UI; we await it so any rejection becomes
     // a real error path with proper terminal cleanup, instead of an
     // unhandled promise rejection that crashes on top of a live TUI.
-    await runPipeline({
-      roots: options.roots,
-      clients,
-      clustersEnabled: options.clusters,
-      canQueryPrograms,
-      signal: quit.signal,
-    });
+    await runPipeline(pipeline);
   } catch (err) {
     // Restore the terminal before printing — without destroy(), the user is
     // left in alternate-screen + raw mode and the error is invisible.
@@ -179,6 +186,16 @@ async function main(): Promise<void> {
       process.stderr.write(`fatal: ${err instanceof Error ? err.message : String(err)}\n`);
       process.exitCode = 1;
     }
+  }
+}
+
+function printReport(): void {
+  const state = useAppStore.getState();
+  process.stdout.write(`${renderJsonReport(state)}\n`);
+  const failed = selectVisibleRows(state).filter(hasFailedLookup).length;
+  if (failed > 0) {
+    process.stderr.write(`warning: some lookups failed for ${failed} wallet(s); see "error"\n`);
+    process.exitCode = 1;
   }
 }
 

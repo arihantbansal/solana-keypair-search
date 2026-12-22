@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { TestRendererSetup } from "@opentui/core/testing";
-import type { Cluster } from "../rpc/clients.ts";
 import { useAppStore } from "../state/store.ts";
-import { disableActWarnings, resetStore } from "../testkit.ts";
+import type { LoadState } from "../state/types.ts";
+import { A, B, disableActWarnings, resetStore } from "../testkit.ts";
 import { StatusBar } from "./StatusBar.tsx";
 
 let setup: TestRendererSetup | undefined;
@@ -17,14 +17,7 @@ afterEach(() => {
   setup = undefined;
 });
 
-async function renderStatusBar(
-  rpc: {
-    readonly canQueryPrograms: boolean;
-    readonly clustersEnabled: ReadonlySet<Cluster>;
-  },
-  width = 120,
-): Promise<string> {
-  useAppStore.setState({ rpc });
+async function renderStatusBar(width = 120): Promise<string> {
   const s = await testRender(<StatusBar width={width} />, { width, height: 3 });
   disableActWarnings();
   setup = s;
@@ -32,41 +25,43 @@ async function renderStatusBar(
   return s.captureCharFrame();
 }
 
-describe("StatusBar rpc status", () => {
-  test("programs enabled shows a checkmark", async () => {
-    const frame = await renderStatusBar({
-      canQueryPrograms: true,
-      clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
-    });
-    expect(frame).toContain("programs ✓");
+function settleAll(state: LoadState<never>): void {
+  const { actions } = useAppStore.getState();
+  actions.setBalance(A, "mainnet", state);
+  actions.setBalance(A, "devnet", state);
+  actions.setBalance(A, "testnet", state);
+  actions.setTokens(A, state);
+  actions.setPrograms(A, state);
+  actions.setBuffers(A, state);
+}
+
+describe("StatusBar", () => {
+  test("counts wallets, not files, and says how many program keys are hidden", async () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/a.json");
+    actions.addOrMergeKeypair(A, "/copy-of-a.json");
+    actions.addOrMergeKeypair(B, "/program.json");
+    actions.markProgramKeypair(B);
+
+    const frame = await renderStatusBar();
+    expect(frame).toContain("1 wallet ·");
+    expect(frame).toContain("1 program key hidden");
   });
 
-  test("mainnet enabled without a permissive endpoint recommends Helius", async () => {
-    const frame = await renderStatusBar({
-      canQueryPrograms: false,
-      clustersEnabled: new Set<Cluster>(["mainnet", "devnet", "testnet"]),
-    });
-    expect(frame).toContain("HELIUS_API_KEY");
+  test("shows that lookups are still running after the scan is done", async () => {
+    const { actions } = useAppStore.getState();
+    actions.addOrMergeKeypair(A, "/a.json");
+    actions.setScanProgress({ filesSeen: 1, done: true });
+    expect(await renderStatusBar()).toContain("checking 1 wallet…");
   });
 
-  test("mainnet excluded explains the real reason instead", async () => {
-    const frame = await renderStatusBar({
-      canQueryPrograms: false,
-      clustersEnabled: new Set<Cluster>(["devnet"]),
-    });
-    expect(frame).toContain("mainnet not selected");
-    expect(frame).not.toContain("HELIUS_API_KEY");
+  test("reports failed lookups once everything has settled", async () => {
+    useAppStore.getState().actions.addOrMergeKeypair(A, "/a.json");
+    settleAll({ status: "error", message: "boom" });
+    expect(await renderStatusBar()).toContain("lookups failed for 1 wallet");
   });
 
   test("uses a concise scan status at the minimum width", async () => {
-    const frame = await renderStatusBar(
-      {
-        canQueryPrograms: false,
-        clustersEnabled: new Set<Cluster>(["mainnet"]),
-      },
-      40,
-    );
-    expect(frame).toContain("scan 0 files · 0 keys");
-    expect(frame).not.toContain("HELIUS_API_KEY");
+    expect(await renderStatusBar(40)).toContain("scan 0 files · 0 wallets");
   });
 });

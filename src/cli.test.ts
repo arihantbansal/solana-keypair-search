@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { KNOWN_GOOD, withTempFile } from "./testkit.ts";
 
 /**
  * Process-level behavior of the real CLI, spawned as a child. These tests
@@ -12,8 +13,9 @@ describe("cli process", () => {
   test("SIGINT stops the process promptly with a clean exit", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cli-test-"));
     try {
+      // A real pseudo-terminal: with piped stdout the CLI prints JSON instead.
       const proc = Bun.spawn(["bun", "run", "src/cli.tsx", dir], {
-        stdio: ["ignore", "pipe", "pipe"],
+        terminal: { cols: 120, rows: 30 },
       });
 
       // Give the TUI time to boot and the (empty-root) scan to finish. The
@@ -33,6 +35,62 @@ describe("cli process", () => {
       expect(code).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  }, 10_000);
+
+  test("piped output is plain JSON and the process exits on its own", async () => {
+    // Echo-style RPC: every address exists with 5 lamports and nothing else.
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const { id, method, params } = await req.json();
+        const context = { slot: 1 };
+        const account = {
+          data: ["", "base64"],
+          executable: false,
+          lamports: 5,
+          owner: "11111111111111111111111111111111",
+          rentEpoch: 0,
+          space: 0,
+        };
+        const result =
+          method === "getMultipleAccounts"
+            ? { context, value: params[0].map(() => account) }
+            : method === "getTokenAccountsByOwner"
+              ? { context, value: [] }
+              : [];
+        return Response.json({ jsonrpc: "2.0", id, result });
+      },
+    });
+    const url = server.url.href;
+    try {
+      await withTempFile(JSON.stringify(KNOWN_GOOD), async (path) => {
+        const proc = Bun.spawn(["bun", "run", "src/cli.tsx", dirname(path)], {
+          env: {
+            ...process.env,
+            SOLANA_MAINNET_RPC_URL: url,
+            SOLANA_DEVNET_RPC_URL: url,
+            SOLANA_TESTNET_RPC_URL: url,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const stdout = await new Response(proc.stdout).text();
+
+        expect(await proc.exited).toBe(0);
+        expect(JSON.parse(stdout)).toMatchObject({
+          wallets: [
+            {
+              lamports: { mainnet: 5, devnet: 5, testnet: 5 },
+              tokens: [],
+              programs: [],
+              buffers: [],
+            },
+          ],
+          programKeypairs: [],
+        });
+      });
+    } finally {
+      await server.stop(true);
     }
   }, 10_000);
 

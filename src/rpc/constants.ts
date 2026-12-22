@@ -18,6 +18,9 @@ const BPF_LOADER_1: Address = address("BPFLoader11111111111111111111111111111111
 /** System Program — owner of every regular wallet account. */
 export const SYSTEM_PROGRAM: Address = address("11111111111111111111111111111111");
 
+export const TOKEN_PROGRAM: Address = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+export const TOKEN_2022_PROGRAM: Address = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+
 /** Set of all loaders we recognize as "this account is a program, not a wallet". */
 export const PROGRAM_OWNERS: ReadonlySet<Address> = new Set<Address>([
   BPF_LOADER_UPGRADEABLE,

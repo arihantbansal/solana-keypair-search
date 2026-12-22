@@ -1,13 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import type { ScrollBoxRenderable } from "@opentui/core";
-import { useAppStore, selectVisibleRows, reclaimableTotal } from "../state/store.ts";
+import { useAppStore, selectVisibleRows, bufferRent } from "../state/store.ts";
 import type { RowState } from "../state/types.ts";
-import {
-  formatBalanceCell,
-  formatCountCell,
-  formatReclaimableCell,
-  shortAddress,
-} from "./format.ts";
+import { formatBalanceCell, formatCountCell, shortAddress } from "./format.ts";
 
 /**
  * Multi-selectable list of discovered keypairs.
@@ -67,13 +62,14 @@ export function KeypairList({
       <box flexDirection="row" height={1}>
         <text>{padCell(headerLabel("address", "  addr"), 17)}</text>
         <text>{padCell(headerLabel("mainnet", "mainnet"), 11)}</text>
+        {narrow ? null : <text>{padCell(headerLabel("tokens", "tokens"), 8)}</text>}
         {compact ? null : <text>{padCell(headerLabel("devnet", "devnet"), 10)}</text>}
         {compact ? null : <text>{padCell(headerLabel("testnet", "testnet"), 10)}</text>}
         {narrow ? null : <text>{padCell(headerLabel("programs", "prog"), 6)}</text>}
         <text>{padCell(headerLabel("buffers", "rent"), 8)}</text>
       </box>
       <box height={1}>
-        <text>{"─".repeat(narrow ? 36 : compact ? 42 : 62)}</text>
+        <text>{"─".repeat(narrow ? 36 : compact ? 50 : 70)}</text>
       </box>
       {rows.length === 0 ? (
         <box paddingTop={1}>
@@ -121,7 +117,6 @@ const Row = React.memo(function Row({
 }: RowProps): React.ReactNode {
   const checkbox = isSelected ? "[x]" : "[ ]";
   const cursorMarker = isCursor ? "▸" : " ";
-  const reclaimText = formatReclaimableCell(reclaimableTotal(row));
   const cursorBoxProps = isCursor ? { backgroundColor: "#22334d" } : undefined;
   const cursorTextProps = isCursor ? { fg: "#ffffff" } : undefined;
 
@@ -132,6 +127,7 @@ const Row = React.memo(function Row({
       <text {...cursorTextProps}>{checkbox} </text>
       <text {...cursorTextProps}>{padCell(shortAddress(row.address), 11)}</text>
       <text {...cursorTextProps}>{padCell(formatBalanceCell(row.balances.mainnet), 11)}</text>
+      {narrow ? null : <text {...cursorTextProps}>{padCell(formatCountCell(row.tokens), 8)}</text>}
       {compact ? null : (
         <text {...cursorTextProps}>{padCell(formatBalanceCell(row.balances.devnet), 10)}</text>
       )}
@@ -141,7 +137,7 @@ const Row = React.memo(function Row({
       {narrow ? null : (
         <text {...cursorTextProps}>{padCell(formatCountCell(row.programs), 6)}</text>
       )}
-      <text {...cursorTextProps}>{padCell(reclaimText, 8)}</text>
+      <text {...cursorTextProps}>{padCell(formatBalanceCell(bufferRent(row.buffers)), 8)}</text>
     </box>
   );
 });

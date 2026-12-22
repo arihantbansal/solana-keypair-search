@@ -1,24 +1,17 @@
 import { create } from "zustand/react";
 import { lamports } from "@solana/kit";
 import type { Address, Lamports } from "@solana/kit";
-import { ALL_CLUSTERS, type Cluster } from "../rpc/clients.ts";
+import type { Cluster } from "../rpc/clients.ts";
 import type { ProgramRecord, BufferRecord } from "../rpc/programs.ts";
-import type {
-  FocusRegion,
-  LoadState,
-  ReclaimableTotal,
-  RowState,
-  RpcStatusView,
-  ScanProgressView,
-  SortKey,
-} from "./types.ts";
+import type { TokenRecord } from "../rpc/tokens.ts";
+import type { FocusRegion, LoadState, RowState, ScanProgressView, SortKey } from "./types.ts";
 
 interface AppActions {
-  readonly initRpcStatus: (status: RpcStatusView) => void;
   readonly addOrMergeKeypair: (address: Address, path: string) => void;
   readonly setScanProgress: (progress: ScanProgressView) => void;
   readonly setBalance: (address: Address, cluster: Cluster, next: LoadState<Lamports>) => void;
   readonly markProgramKeypair: (address: Address) => void;
+  readonly setTokens: (address: Address, next: LoadState<readonly TokenRecord[]>) => void;
   readonly setPrograms: (address: Address, next: LoadState<readonly ProgramRecord[]>) => void;
   readonly setBuffers: (address: Address, next: LoadState<readonly BufferRecord[]>) => void;
   readonly toggleSelection: (address: Address) => void;
@@ -29,7 +22,6 @@ interface AppActions {
 }
 
 export interface AppState {
-  readonly rpc: RpcStatusView;
   readonly scan: ScanProgressView;
   readonly rows: ReadonlyMap<Address, RowState>;
   readonly selection: ReadonlySet<Address>;
@@ -48,20 +40,7 @@ export interface AppState {
 
 const INITIAL_SCAN: ScanProgressView = {
   filesSeen: 0,
-  keypairsFound: 0,
   done: false,
-};
-
-const INITIAL_RPC: RpcStatusView = {
-  canQueryPrograms: false,
-  // Default to all clusters enabled. `cli.tsx` always calls `initRpcStatus`
-  // before the first render, so this default is normally invisible — it
-  // exists as a safer fallback for any future code path (or test) that
-  // constructs the store without the cli bootstrap. "All enabled" is more
-  // honest than "none enabled": the worst case is the user briefly sees
-  // pending cells instead of stale `—` cells for clusters that are actually
-  // enabled.
-  clustersEnabled: new Set<Cluster>(ALL_CLUSTERS),
 };
 
 function emptyBalances(): RowState["balances"] {
@@ -88,17 +67,14 @@ function reconcileCursor(state: AppState): Address | null {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  rpc: INITIAL_RPC,
   scan: INITIAL_SCAN,
   rows: new Map(),
   selection: new Set(),
   cursorAddress: null,
   focusRegion: "list",
-  sortKey: "buffers",
+  sortKey: "mainnet",
   sortDescending: true,
   actions: {
-    initRpcStatus: (status) => set({ rpc: status }),
-
     addOrMergeKeypair: (address, path) =>
       set((state) => {
         const next = new Map(state.rows);
@@ -117,6 +93,7 @@ export const useAppStore = create<AppState>((set) => ({
             paths: [path],
             isProgramKeypair: false,
             balances: emptyBalances(),
+            tokens: { status: "pending" },
             programs: { status: "pending" },
             buffers: { status: "pending" },
           });
@@ -171,6 +148,17 @@ export const useAppStore = create<AppState>((set) => ({
         const selection = new Set(state.selection);
         selection.delete(address);
         return { rows, cursorAddress, selection };
+      }),
+
+    setTokens: (address, next) =>
+      set((state) => {
+        const row = state.rows.get(address);
+        if (!row) {
+          return state;
+        }
+        const rows = new Map(state.rows);
+        rows.set(address, { ...row, tokens: next });
+        return { rows };
       }),
 
     setPrograms: (address, next) =>
@@ -308,20 +296,16 @@ function compareRows(a: RowState, b: RowState, key: SortKey): number {
       return a.address.localeCompare(b.address);
     case "mainnet":
       return compareLoadedLamports(a.balances.mainnet, b.balances.mainnet);
+    case "tokens":
+      return countOf(a.tokens) - countOf(b.tokens);
     case "devnet":
       return compareLoadedLamports(a.balances.devnet, b.balances.devnet);
     case "testnet":
       return compareLoadedLamports(a.balances.testnet, b.balances.testnet);
     case "programs":
       return countOf(a.programs) - countOf(b.programs);
-    case "buffers": {
-      // Use sign comparison over subtraction so the Lamports brand is
-      // preserved on the operands — consistent with compareLoadedLamports.
-      const la = reclaimableSortValue(a);
-      const lb = reclaimableSortValue(b);
-      if (la === lb) return 0;
-      return la < lb ? -1 : 1;
-    }
+    case "buffers":
+      return compareLoadedLamports(bufferRent(a.buffers), bufferRent(b.buffers));
   }
 }
 
@@ -336,37 +320,24 @@ function countOf<T>(state: LoadState<readonly T[]>): number {
   return state.status === "loaded" ? state.value.length : 0;
 }
 
-/**
- * Sum a row's reclaimable rent without pretending incomplete data is final.
- * See `ReclaimableTotal` for the state meanings — the important invariant is
- * that a `complete` result means BOTH sources loaded, so the UI never shows
- * a partial sum as if it were the whole picture.
- */
-export function reclaimableTotal(row: RowState): ReclaimableTotal {
-  let total = 0n;
-  let loadedCount = 0;
-  let pendingCount = 0;
-  for (const source of [row.programs, row.buffers] as const) {
-    if (source.status === "loaded") {
-      loadedCount += 1;
-      for (const entry of source.value) {
-        total += entry.lamports;
-      }
-    } else if (source.status === "pending") {
-      pendingCount += 1;
-    }
+/** Total rent held by a wallet's buffers. Closing them does not touch any deployed program. */
+export function bufferRent(buffers: RowState["buffers"]): LoadState<Lamports> {
+  if (buffers.status !== "loaded") {
+    return buffers;
   }
-  if (loadedCount === 2) {
-    return { status: "complete", value: lamports(total) };
-  }
-  if (loadedCount === 1) {
-    return { status: "partial", value: lamports(total) };
-  }
-  return pendingCount > 0 ? { status: "pending" } : { status: "unavailable" };
+  const total = buffers.value.reduce((sum, buffer) => sum + buffer.lamports, 0n);
+  return { status: "loaded", value: lamports(total) };
 }
 
-/** Numeric view of the total for sorting; unknown sorts as zero. */
-function reclaimableSortValue(row: RowState): Lamports {
-  const total = reclaimableTotal(row);
-  return total.status === "complete" || total.status === "partial" ? total.value : lamports(0n);
+function lookups(row: RowState) {
+  const { mainnet, devnet, testnet } = row.balances;
+  return [mainnet, devnet, testnet, row.tokens, row.programs, row.buffers];
+}
+
+export function hasPendingLookup(row: RowState): boolean {
+  return lookups(row).some((state) => state.status === "pending");
+}
+
+export function hasFailedLookup(row: RowState): boolean {
+  return lookups(row).some((state) => state.status === "error");
 }

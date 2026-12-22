@@ -2,35 +2,29 @@ import { describe, expect, test } from "bun:test";
 import { resolveEndpoints } from "./clients.ts";
 
 describe("resolveEndpoints", () => {
-  test("uses public defaults without enabling loader queries", () => {
+  test("uses public defaults", () => {
     expect(resolveEndpoints({})).toEqual({
-      endpoints: {
-        mainnet: "https://api.mainnet-beta.solana.com",
-        devnet: "https://api.devnet.solana.com",
-        testnet: "https://api.testnet.solana.com",
-      },
-      canQueryPrograms: false,
+      mainnet: "https://api.mainnet-beta.solana.com",
+      devnet: "https://api.devnet.solana.com",
+      testnet: "https://api.testnet.solana.com",
     });
   });
 
   test("uses a trimmed Helius key for mainnet", () => {
     expect(resolveEndpoints({ heliusApiKey: "  fake-key  " })).toEqual({
-      endpoints: {
-        mainnet: "https://mainnet.helius-rpc.com/?api-key=fake-key",
-        devnet: "https://api.devnet.solana.com",
-        testnet: "https://api.testnet.solana.com",
-      },
-      canQueryPrograms: true,
+      mainnet: "https://mainnet.helius-rpc.com/?api-key=fake-key",
+      devnet: "https://api.devnet.solana.com",
+      testnet: "https://api.testnet.solana.com",
     });
   });
 
   test("URL-encodes a Helius key", () => {
-    expect(resolveEndpoints({ heliusApiKey: "key/with?symbols" }).endpoints.mainnet).toBe(
+    expect(resolveEndpoints({ heliusApiKey: "key/with?symbols" }).mainnet).toBe(
       "https://mainnet.helius-rpc.com/?api-key=key%2Fwith%3Fsymbols",
     );
   });
 
-  test("custom endpoints take precedence and enable loader queries", () => {
+  test("custom endpoints take precedence", () => {
     expect(
       resolveEndpoints({
         heliusApiKey: "fake-key",
@@ -39,12 +33,9 @@ describe("resolveEndpoints", () => {
         testnetUrl: "https://testnet.test",
       }),
     ).toEqual({
-      endpoints: {
-        mainnet: "https://mainnet.test",
-        devnet: "https://devnet.test",
-        testnet: "https://testnet.test",
-      },
-      canQueryPrograms: true,
+      mainnet: "https://mainnet.test",
+      devnet: "https://devnet.test",
+      testnet: "https://testnet.test",
     });
   });
 
